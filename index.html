@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Songbook</title>
+<style>
+  :root {
+    --bg: #f3f1ec;
+    --panel: #ffffff;
+    --ink: #22201c;
+    --muted: #7a756b;
+    --line: #d9d5cb;
+    --accent: #8a4b1f;
+    --accent-bg: #f4e7dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191816;
+      --panel: #24221f;
+      --ink: #ece8df;
+      --muted: #9a958a;
+      --line: #3a3733;
+      --accent: #e0a070;
+      --accent-bg: #3a2c22;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  /* Two columns: titles on the left, the selected song on the right */
+  .layout {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    height: 100vh;
+  }
+
+  /* Column 1 */
+  .titles {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+  }
+  .titles-head { padding: 14px 12px 8px; border-bottom: 1px solid var(--line); }
+  .titles-head h1 { margin: 0 0 8px; font-size: 17px; }
+  .titles-head h1 small { font-size: 13px; font-weight: 400; color: var(--muted); }
+  #filter, #add-name {
+    width: 100%;
+    padding: 7px 10px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  #filter:focus, #add-name:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .add-form { display: flex; gap: 6px; margin-top: 8px; }
+  #add-name { flex: 1; min-width: 0; width: auto; }
+  .add-form button {
+    flex: none;
+    padding: 7px 14px;
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: var(--accent);
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .add-form button:hover { filter: brightness(1.1); }
+  #add-msg { margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
+  #add-msg.error { color: #b3261e; }
+  @media (prefers-color-scheme: dark) { #add-msg.error { color: #f2a59d; } .add-form button { color: #191816; } }
+  #list li.added:not([hidden]) { display: flex; align-items: center; }
+  #list li.added a { flex: 1; min-width: 0; }
+  #list .remove {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin-right: 6px;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--muted);
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  #list .remove:hover { color: var(--accent); background: var(--accent-bg); }
+  .letters { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 8px; }
+  .letters a {
+    min-width: 22px;
+    padding: 2px 0;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+    border-radius: 4px;
+  }
+  .letters a:hover { color: var(--accent); background: var(--accent-bg); }
+  #list { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 0 24px; scroll-behavior: smooth; }
+  #list .letter {
+    position: sticky;
+    top: 0;
+    padding: 4px 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  #list a {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    padding: 6px 12px 6px 11px;
+    border-left: 3px solid transparent;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  #list a:hover, #list a:focus-visible { background: var(--accent-bg); outline: none; }
+  #list a.active { border-left-color: var(--accent); background: var(--accent-bg); font-weight: 600; }
+  #list .pg { flex: none; font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #list [hidden] { display: none; }
+  #none { padding: 12px 14px; color: var(--muted); }
+
+  /* Column 2 */
+  #viewer { overflow-y: auto; padding: 16px 24px 64px; }
+  #viewer .inner { max-width: 1000px; margin: 0 auto; }
+  .song-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .song-head { flex-wrap: wrap; }
+  .song-head h2 { flex: 1 1 260px; margin: 0; font-size: 20px; }
+  .song-head h2 small { font-size: 14px; font-weight: 400; color: var(--muted); }
+  .song-head button {
+    padding: 5px 12px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .song-head button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .song-head .ug {
+    padding: 5px 12px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .song-head .ug:hover { background: var(--accent-bg); }
+  .song-head button:disabled { opacity: .4; cursor: default; }
+  #pages img {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-bottom: 16px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+  }
+
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: 40vh minmax(0, 1fr); }
+    .titles { border-right: 0; border-bottom: 1px solid var(--line); }
+    #viewer { padding: 12px 16px 48px; }
+  }
+  @media print {
+    .layout { display: block; height: auto; }
+    .titles, .song-head { display: none; }
+    #viewer { overflow: visible; padding: 0; }
+    #pages img { border: 0; box-shadow: none; margin: 0; break-after: page; max-height: 100vh; object-fit: contain; }
+  }
+</style>
+</head>
+<body>
+
+<div class="layout">
+
+  <nav class="titles" aria-label="Song titles">
+    <div class="titles-head">
+      <h1>Songbook <small>· 193 songs</small></h1>
+      <input id="filter" type="search" placeholder="Filter titles…" aria-label="Filter titles">
+      <form class="add-form" id="add-form">
+        <input id="add-name" type="text" placeholder="Image file name, e.g. MySong.jpg" aria-label="Image file name to add" autocomplete="off" spellcheck="false">
+        <button type="submit">Add</button>
+      </form>
+      <p id="add-msg" role="status" hidden></p>
+      <div class="letters"><a href="#L-A">A</a><a href="#L-B">B</a><a href="#L-C">C</a><a href="#L-D">D</a><a href="#L-E">E</a><a href="#L-F">F</a><a href="#L-G">G</a><a href="#L-H">H</a><a href="#L-I">I</a><a href="#L-J">J</a><a href="#L-K">K</a><a href="#L-L">L</a><a href="#L-M">M</a><a href="#L-N">N</a><a href="#L-O">O</a><a href="#L-P">P</a><a href="#L-R">R</a><a href="#L-S">S</a><a href="#L-T">T</a><a href="#L-U">U</a><a href="#L-V">V</a><a href="#L-W">W</a><a href="#L-Y">Y</a></div>
+    </div>
+    <ol id="list">
+      <li class="letter" id="L-A">A</li>
+      <li><a href="#p1" data-first="1" data-last="1" data-files="Ain&#x27;t That a Shame.jpg" data-artist="Fats Domino" data-ug="https://tabs.ultimate-guitar.com/tab/fats-domino/aint-that-a-shame-chords-1042612"><span class="song">Ain&#x27;t That a Shame</span><span class="pg">p. 1</span></a></li>
+      <li><a href="#p2" data-first="2" data-last="2" data-files="All Along the Watchtower.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/all-along-the-watchtower-chords-1090598"><span class="song">All Along the Watchtower</span><span class="pg">p. 2</span></a></li>
+      <li><a href="#p3" data-first="3" data-last="4" data-files="Angel From Montgomery.jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/angel-from-montgomery-chords-604233"><span class="song">Angel From Montgomery</span><span class="pg">pp. 3–4</span></a></li>
+      <li><a href="#p5" data-first="5" data-last="5" data-files="As Tears Go By (1).jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/as-tears-go-by-chords-346586"><span class="song">As Tears Go By (1)</span><span class="pg">p. 5</span></a></li>
+      <li><a href="#p6" data-first="6" data-last="6" data-files="As Tears Go By (2).jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/as-tears-go-by-chords-346586"><span class="song">As Tears Go By (2)</span><span class="pg">p. 6</span></a></li>
+      <li class="letter" id="L-B">B</li>
+      <li><a href="#p7" data-first="7" data-last="8" data-files="Boots of Spanish Leather.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/boots-of-spanish-leather-chords-1077012"><span class="song">Boots of Spanish Leather</span><span class="pg">pp. 7–8</span></a></li>
+      <li><a href="#p9" data-first="9" data-last="10" data-files="Born in the U.S.A.jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/born-in-the-usa-chords-148158"><span class="song">Born in the U.S.A.</span><span class="pg">pp. 9–10</span></a></li>
+      <li><a href="#p11" data-first="11" data-last="11" data-files="Both Sides Now.jpg" data-artist="Joni Mitchell" data-ug="https://tabs.ultimate-guitar.com/tab/joni-mitchell/both-sides-now-chords-1140752"><span class="song">Both Sides Now</span><span class="pg">p. 11</span></a></li>
+      <li><a href="#p12" data-first="12" data-last="12" data-files="The Boxer.jpg" data-artist="Simon &amp; Garfunkel" data-ug="https://tabs.ultimate-guitar.com/tab/simon-garfunkel/the-boxer-chords-83970"><span class="song">The Boxer</span><span class="pg">p. 12</span></a></li>
+      <li><a href="#p13" data-first="13" data-last="14" data-files="Buckets of Rain.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/buckets-of-rain-chords-1463073"><span class="song">Buckets of Rain</span><span class="pg">pp. 13–14</span></a></li>
+      <li><a href="#p15" data-first="15" data-last="15" data-files="Bye Bye Love.jpg" data-artist="The Everly Brothers" data-ug="https://tabs.ultimate-guitar.com/tab/the-everly-brothers/bye-bye-love-chords-188059"><span class="song">Bye Bye Love</span><span class="pg">p. 15</span></a></li>
+      <li class="letter" id="L-C">C</li>
+      <li><a href="#p16" data-first="16" data-last="17" data-files="California Dreamin&#x27;.jpg" data-artist="The Mamas &amp; the Papas" data-ug="https://tabs.ultimate-guitar.com/tab/the-mamas-the-papas/california-dreamin-chords-862466"><span class="song">California Dreamin&#x27;</span><span class="pg">pp. 16–17</span></a></li>
+      <li><a href="#p18" data-first="18" data-last="18" data-files="City of Dreams.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/talking-heads/city-of-dreams-chords-1192363"><span class="song">City of Dreams</span><span class="pg">p. 18</span></a></li>
+      <li><a href="#p19" data-first="19" data-last="19" data-files="City of New Orleans.jpg" data-artist="Arlo Guthrie" data-ug="https://tabs.ultimate-guitar.com/tab/arlo-guthrie/city-of-new-orleans-chords-1044061"><span class="song">City of New Orleans</span><span class="pg">p. 19</span></a></li>
+      <li><a href="#p20" data-first="20" data-last="20" data-files="The Crystal Ship.jpg" data-artist="The Doors" data-ug="https://tabs.ultimate-guitar.com/tab/the-doors/the-crystal-ship-chords-1053687"><span class="song">The Crystal Ship</span><span class="pg">p. 20</span></a></li>
+      <li class="letter" id="L-D">D</li>
+      <li><a href="#p21" data-first="21" data-last="22" data-files="Dancing in the Dark.jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/dancing-in-the-dark-chords-1087212"><span class="song">Dancing in the Dark</span><span class="pg">pp. 21–22</span></a></li>
+      <li><a href="#p291" data-first="291" data-last="291" data-files="Dignity.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/dignity-chords-1787239"><span class="song">Dignity</span><span class="pg">new</span></a></li>
+      <li><a href="#p31" data-first="31" data-last="33" data-files="Dink&#x27;s Song.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/dinks-song-fare-thee-well-chords-1831854"><span class="song">Dink&#x27;s Song</span><span class="pg">pp. 31–33</span></a></li>
+      <li><a href="#p271" data-first="271" data-last="271" data-files="DixieChicken.jpg" data-artist="Little Feat" data-search="Dixie Chicken" data-ug="https://tabs.ultimate-guitar.com/tab/little-feat/dixie-chicken-chords-1068261"><span class="song">DixieChicken</span><span class="pg">pp. 271</span></a></li>
+      <li><a href="#p23" data-first="23" data-last="24" data-files="Down at the Lah De Dah.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/jimmy-buffett/down-at-the-lah-de-dah-chords-3085625"><span class="song">Down at the Lah De Dah</span><span class="pg">pp. 23–24</span></a></li>
+      <li class="letter" id="L-E">E</li>
+      <li><a href="#p25" data-first="25" data-last="26" data-files="Early Morning Rain.jpg" data-artist="Gordon Lightfoot" data-ug="https://tabs.ultimate-guitar.com/tab/gordon-lightfoot/early-morning-rain-chords-1044730"><span class="song">Early Morning Rain</span><span class="pg">pp. 25–26</span></a></li>
+      <li><a href="#p27" data-first="27" data-last="28" data-files="El Paso.jpg" data-artist="Marty Robbins" data-ug="https://tabs.ultimate-guitar.com/tab/marty-robbins/el-paso-chords-1239842"><span class="song">El Paso</span><span class="pg">pp. 27–28</span></a></li>
+      <li><a href="#p29" data-first="29" data-last="30" data-files="End of the Line.jpg" data-artist="Traveling Wilburys" data-ug="https://tabs.ultimate-guitar.com/tab/traveling-wilburys/end-of-the-line-chords-536426"><span class="song">End of the Line</span><span class="pg">pp. 29–30</span></a></li>
+      <li><a href="#p272" data-first="272" data-last="272" data-files="Everything is Broken.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/everything-is-broken-chords-14863"><span class="song">Everything Is Broken</span><span class="pg">new</span></a></li>
+      <li class="letter" id="L-F">F</li>
+      <li><a href="#p34" data-first="34" data-last="34" data-files="Fare Thee Well (Dink&#x27;s Song).jpg" data-ug="https://tabs.ultimate-guitar.com/tab/oscar-isaac/fare-thee-well-dinks-song-chords-1443164"><span class="song">Fare Thee Well (Dink&#x27;s Song)</span><span class="pg">p. 34</span></a></li>
+      <li><a href="#p35" data-first="35" data-last="35" data-files="Fire.jpg"><span class="song">Fire</span><span class="pg">p. 35</span></a></li>
+      <li><a href="#p36" data-first="36" data-last="36" data-files="Folsom Prison Blues.jpg" data-artist="Johnny Cash" data-ug="https://tabs.ultimate-guitar.com/tab/johnny-cash/folsom-prison-blues-chords-811776"><span class="song">Folsom Prison Blues</span><span class="pg">p. 36</span></a></li>
+      <li><a href="#p40" data-first="40" data-last="41" data-files="For What It&#x27;s Worth.jpg" data-artist="Buffalo Springfield" data-ug="https://tabs.ultimate-guitar.com/tab/buffalo-springfield/for-what-its-worth-chords-139827"><span class="song">For What It&#x27;s Worth</span><span class="pg">pp. 40–41</span></a></li>
+      <li><a href="#p37" data-first="37" data-last="37" data-files="Forever Blue.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/chris-isaak/forever-blue-chords-1058206"><span class="song">Forever Blue</span><span class="pg">p. 37</span></a></li>
+      <li><a href="#p39" data-first="39" data-last="39" data-files="Forever Young.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/forever-young-chords-14864"><span class="song">Forever Young</span><span class="pg">p. 39</span></a></li>
+      <li><a href="#p38" data-first="38" data-last="38" data-files="Forever Young (Alt).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/forever-young-chords-14864"><span class="song">Forever Young (Alt)</span><span class="pg">p. 38</span></a></li>
+      <li class="letter" id="L-G">G</li>
+      <li><a href="#p42" data-first="42" data-last="43" data-files="Girl From the North Country.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/girl-from-the-north-country-chords-1087317"><span class="song">Girl From the North Country</span><span class="pg">pp. 42–43</span></a></li>
+      <li><a href="#p44" data-first="44" data-last="45" data-files="Glory Days (1).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/glory-days-chords-792494"><span class="song">Glory Days (1)</span><span class="pg">pp. 44–45</span></a></li>
+      <li><a href="#p46" data-first="46" data-last="47" data-files="Glory Days (2).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/glory-days-chords-792494"><span class="song">Glory Days (2)</span><span class="pg">pp. 46–47</span></a></li>
+      <li><a href="#p48" data-first="48" data-last="48" data-files="Good Riddance (Time of Your Life).jpg" data-artist="Green Day" data-ug="https://tabs.ultimate-guitar.com/tab/green-day/good-riddance-time-of-your-life-chords-12835"><span class="song">Good Riddance (Time of Your Life)</span><span class="pg">p. 48</span></a></li>
+      <li><a href="#p49" data-first="49" data-last="50" data-files="Gotta Serve Somebody.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/gotta-serve-somebody-chords-653463"><span class="song">Gotta Serve Somebody (1)</span><span class="pg">pp. 49–50</span></a></li>
+      <li><a href="#p273" data-first="273" data-last="273" data-files="Gotta Serve Somebody (2).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/gotta-serve-somebody-chords-653463"><span class="song">Gotta Serve Somebody (2)</span><span class="pg">new</span></a></li>
+      <li><a href="#p51" data-first="51" data-last="52" data-files="Graceland (1).jpg" data-artist="Paul Simon" data-ug="https://tabs.ultimate-guitar.com/tab/paul-simon/graceland-chords-1057907"><span class="song">Graceland (1)</span><span class="pg">pp. 51–52</span></a></li>
+      <li><a href="#p53" data-first="53" data-last="55" data-files="Graceland (2).jpg" data-artist="Paul Simon" data-ug="https://tabs.ultimate-guitar.com/tab/paul-simon/graceland-chords-1057907"><span class="song">Graceland (2)</span><span class="pg">pp. 53–55</span></a></li>
+      <li class="letter" id="L-H">H</li>
+      <li><a href="#p56" data-first="56" data-last="57" data-files="Hallelujah (1).jpg" data-artist="Leonard Cohen" data-ug="https://tabs.ultimate-guitar.com/tab/leonard-cohen/hallelujah-chords-64977"><span class="song">Hallelujah (1)</span><span class="pg">pp. 56–57</span></a></li>
+      <li><a href="#p58" data-first="58" data-last="58" data-files="Hallelujah (2).jpg" data-artist="Leonard Cohen" data-ug="https://tabs.ultimate-guitar.com/tab/leonard-cohen/hallelujah-chords-64977"><span class="song">Hallelujah (2)</span><span class="pg">p. 58</span></a></li>
+      <li><a href="#p59" data-first="59" data-last="61" data-files="Hallelujah (3).jpg" data-artist="Leonard Cohen" data-ug="https://tabs.ultimate-guitar.com/tab/leonard-cohen/hallelujah-chords-64977"><span class="song">Hallelujah (3)</span><span class="pg">pp. 59–61</span></a></li>
+      <li><a href="#p62" data-first="62" data-last="64" data-files="Hallelujah (lyrics).jpg" data-artist="Leonard Cohen" data-ug="https://tabs.ultimate-guitar.com/tab/leonard-cohen/hallelujah-chords-64977"><span class="song">Hallelujah (lyrics)</span><span class="pg">pp. 62–64</span></a></li>
+      <li><a href="#p65" data-first="65" data-last="66" data-files="Honky Tonk Women.jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/honky-tonk-women-chords-606390"><span class="song">Honky Tonk Women</span><span class="pg">pp. 65–66</span></a></li>
+      <li><a href="#p67" data-first="67" data-last="68" data-files="House of the Rising Sun (1).jpg" data-artist="The Animals" data-ug="https://tabs.ultimate-guitar.com/tab/the-animals/house-of-the-rising-sun-chords-18688"><span class="song">House of the Rising Sun (1)</span><span class="pg">pp. 67–68</span></a></li>
+      <li><a href="#p69" data-first="69" data-last="70" data-files="House of the Rising Sun (2).jpg" data-artist="The Animals" data-ug="https://tabs.ultimate-guitar.com/tab/the-animals/house-of-the-rising-sun-chords-18688"><span class="song">House of the Rising Sun (2)</span><span class="pg">pp. 69–70</span></a></li>
+      <li class="letter" id="L-I">I</li>
+      <li><a href="#p71" data-first="71" data-last="71" data-files="I Can See Clearly Now.jpg" data-artist="Johnny Nash" data-ug="https://tabs.ultimate-guitar.com/tab/johnny-nash/i-can-see-clearly-now-chords-77897"><span class="song">I Can See Clearly Now</span><span class="pg">p. 71</span></a></li>
+      <li><a href="#p72" data-first="72" data-last="74" data-files="(I Can&#x27;t Get No) Satisfaction (1).jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/i-cant-get-no-satisfaction-chords-1046719"><span class="song">(I Can&#x27;t Get No) Satisfaction (1)</span><span class="pg">pp. 72–74</span></a></li>
+      <li><a href="#p75" data-first="75" data-last="76" data-files="(I Can&#x27;t Get No) Satisfaction (2).jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/i-cant-get-no-satisfaction-chords-1046719"><span class="song">(I Can&#x27;t Get No) Satisfaction (2)</span><span class="pg">pp. 75–76</span></a></li>
+      <li><a href="#p89" data-first="89" data-last="90" data-files="I Saw Her Standing There (1).jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/i-saw-her-standing-there-chords-139706"><span class="song">I Saw Her Standing There (1)</span><span class="pg">pp. 89–90</span></a></li>
+      <li><a href="#p91" data-first="91" data-last="91" data-files="I Saw Her Standing There (2).jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/i-saw-her-standing-there-chords-139706"><span class="song">I Saw Her Standing There (2)</span><span class="pg">p. 91</span></a></li>
+      <li><a href="#p95" data-first="95" data-last="96" data-files="I Was Young When I Left Home.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/i-was-young-when-i-left-home-chords-2267961"><span class="song">I Was Young When I Left Home</span><span class="pg">pp. 95–96</span></a></li>
+      <li><a href="#p93" data-first="93" data-last="94" data-files="I Was Young When I Left Home (lyrics).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/i-was-young-when-i-left-home-chords-2267961"><span class="song">I Was Young When I Left Home (lyrics)</span><span class="pg">pp. 93–94</span></a></li>
+      <li><a href="#p82" data-first="82" data-last="82" data-files="I&#x27;m On Fire (1).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/im-on-fire-chords-1047368"><span class="song">I&#x27;m On Fire (1)</span><span class="pg">p. 82</span></a></li>
+      <li><a href="#p83" data-first="83" data-last="83" data-files="I&#x27;m On Fire (2).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/im-on-fire-chords-1047368"><span class="song">I&#x27;m On Fire (2)</span><span class="pg">p. 83</span></a></li>
+      <li><a href="#p85" data-first="85" data-last="85" data-files="I&#x27;m On Fire (3).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/im-on-fire-chords-1047368"><span class="song">I&#x27;m On Fire (3)</span><span class="pg">p. 85</span></a></li>
+      <li><a href="#p84" data-first="84" data-last="84" data-files="I&#x27;m On Fire (Alt).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/im-on-fire-chords-1047368"><span class="song">I&#x27;m On Fire (Alt)</span><span class="pg">p. 84</span></a></li>
+      <li><a href="#p77" data-first="77" data-last="78" data-files="If I Should Fall Behind.jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/if-i-should-fall-behind-chords-56412"><span class="song">If I Should Fall Behind</span><span class="pg">pp. 77–78</span></a></li>
+      <li><a href="#p79" data-first="79" data-last="80" data-files="Illegal Smile.jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/illegal-smile-chords-1018965"><span class="song">Illegal Smile</span><span class="pg">pp. 79–80</span></a></li>
+      <li><a href="#p81" data-first="81" data-last="81" data-files="Imagine.jpg" data-artist="John Lennon" data-ug="https://tabs.ultimate-guitar.com/tab/john-lennon/imagine-chords-9306"><span class="song">Imagine</span><span class="pg">p. 81</span></a></li>
+      <li><a href="#p86" data-first="86" data-last="87" data-files="In the Summertime.jpg" data-artist="Mungo Jerry" data-ug="https://tabs.ultimate-guitar.com/tab/mungo-jerry/in-the-summertime-chords-352292"><span class="song">In the Summertime</span><span class="pg">pp. 86–87</span></a></li>
+      <li><a href="#p88" data-first="88" data-last="88" data-files="Into the Mystic.jpg" data-artist="Van Morrison" data-ug="https://tabs.ultimate-guitar.com/tab/van-morrison/into-the-mystic-chords-106508"><span class="song">Into the Mystic</span><span class="pg">p. 88</span></a></li>
+      <li><a href="#p92" data-first="92" data-last="92" data-files="It Ain&#x27;t Me Babe.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/it-aint-me-babe-chords-14882"><span class="song">It Ain&#x27;t Me Babe (1)</span><span class="pg">p. 92</span></a></li>
+      <li><a href="#p274" data-first="274" data-last="274" data-files="It Ain&#x27;t Me Babe (2).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/it-aint-me-babe-chords-14882"><span class="song">It Ain&#x27;t Me Babe (2)</span><span class="pg">new</span></a></li>
+      <li><a href="#p275" data-first="275" data-last="275" data-files="It Takes A Lot To Laugh.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/it-takes-a-lot-to-laugh-it-takes-a-train-to-cry-chords-1714497"><span class="song">It Takes a Lot to Laugh</span><span class="pg">new</span></a></li>
+      <li><a href="#p276" data-first="276" data-last="276" data-files="It&#x27;s All Over Now, Baby Blue.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/its-all-over-now-baby-blue-chords-14884"><span class="song">It&#x27;s All Over Now, Baby Blue</span><span class="pg">new</span></a></li>
+      <li class="letter" id="L-J">J</li>
+      <li><a href="#p97" data-first="97" data-last="97" data-files="Jamaica Farewell.jpg" data-artist="Harry Belafonte" data-ug="https://tabs.ultimate-guitar.com/tab/harry-belafonte/jamaica-farewell-chords-805580"><span class="song">Jamaica Farewell</span><span class="pg">p. 97</span></a></li>
+      <li><a href="#p277" data-first="277" data-last="277" data-files="Jokerman.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/jokerman-chords-928789"><span class="song">Jokerman</span><span class="pg">new</span></a></li>
+      <li><a href="#p98" data-first="98" data-last="99" data-files="Just Like Tom Thumb&#x27;s Blues.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/just-like-tom-thumbs-blues-chords-931686"><span class="song">Just Like Tom Thumb&#x27;s Blues</span><span class="pg">pp. 98–99</span></a></li>
+      <li class="letter" id="L-K">K</li>
+      <li><a href="#p100" data-first="100" data-last="101" data-files="Kodachrome.jpg" data-artist="Paul Simon" data-ug="https://tabs.ultimate-guitar.com/tab/paul-simon/kodachrome-chords-1099242"><span class="song">Kodachrome</span><span class="pg">pp. 100–101</span></a></li>
+      <li class="letter" id="L-L">L</li>
+      <li><a href="#p102" data-first="102" data-last="102" data-files="The Last Thing On My Mind.jpg" data-artist="Tom Paxton" data-ug="https://tabs.ultimate-guitar.com/tab/tom-paxton/the-last-thing-on-my-mind-chords-1048620"><span class="song">The Last Thing On My Mind</span><span class="pg">p. 102</span></a></li>
+      <li><a href="#p103" data-first="103" data-last="103" data-files="Leaving on a Jet Plane (1).jpg" data-artist="John Denver" data-ug="https://tabs.ultimate-guitar.com/tab/john-denver/leaving-on-a-jet-plane-chords-32979"><span class="song">Leaving on a Jet Plane (1)</span><span class="pg">p. 103</span></a></li>
+      <li><a href="#p104" data-first="104" data-last="104" data-files="Leaving on a Jet Plane (2).jpg" data-artist="John Denver" data-ug="https://tabs.ultimate-guitar.com/tab/john-denver/leaving-on-a-jet-plane-chords-32979"><span class="song">Leaving on a Jet Plane (2)</span><span class="pg">p. 104</span></a></li>
+      <li><a href="#p105" data-first="105" data-last="106" data-files="Let It Be (1).jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/let-it-be-chords-60690"><span class="song">Let It Be (1)</span><span class="pg">pp. 105–106</span></a></li>
+      <li><a href="#p107" data-first="107" data-last="108" data-files="Let It Be (2).jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/let-it-be-chords-60690"><span class="song">Let It Be (2)</span><span class="pg">pp. 107–108</span></a></li>
+      <li><a href="#p109" data-first="109" data-last="109" data-files="Let It Rain.jpg"><span class="song">Let It Rain</span><span class="pg">p. 109</span></a></li>
+      <li><a href="#p110" data-first="110" data-last="110" data-files="Let Me Down Easy.jpg"><span class="song">Let Me Down Easy</span><span class="pg">p. 110</span></a></li>
+      <li><a href="#p111" data-first="111" data-last="113" data-files="Let the Mystery Be.jpg" data-artist="Iris DeMent" data-ug="https://tabs.ultimate-guitar.com/tab/iris-dement/let-the-mystery-be-chords-1411687"><span class="song">Let the Mystery Be</span><span class="pg">pp. 111–113</span></a></li>
+      <li><a href="#p278" data-first="278" data-last="278" data-files="Love Minus Zero - No Limit.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/love-minus-zero-no-limit-chords-851194"><span class="song">Love Minus Zero/No Limit</span><span class="pg">new</span></a></li>
+      <li><a href="#p114" data-first="114" data-last="114" data-files="Love Vigilantes.jpg" data-artist="New Order" data-ug="https://tabs.ultimate-guitar.com/tab/new-order/love-vigilantes-chords-282632"><span class="song">Love Vigilantes</span><span class="pg">p. 114</span></a></li>
+      <li><a href="#p115" data-first="115" data-last="117" data-files="Lyin&#x27; Eyes.jpg" data-artist="Eagles" data-ug="https://tabs.ultimate-guitar.com/tab/eagles/lyin-eyes-chords-14319"><span class="song">Lyin&#x27; Eyes</span><span class="pg">pp. 115–117</span></a></li>
+      <li class="letter" id="L-M">M</li>
+      <li><a href="#p279" data-first="279" data-last="279" data-files="Make You Feel My Love.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/make-you-feel-my-love-chords-1189445"><span class="song">Make You Feel My Love</span><span class="pg">new</span></a></li>
+      <li><a href="#p118" data-first="118" data-last="118" data-files="Man of Constant Sorrow.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/misc-soundtrack/o-brother-where-art-thou-i-am-a-man-of-constant-sorrow-chords-1113648"><span class="song">Man of Constant Sorrow</span><span class="pg">p. 118</span></a></li>
+      <li><a href="#p119" data-first="119" data-last="120" data-files="Margaritaville (1).jpg" data-artist="Jimmy Buffett" data-ug="https://tabs.ultimate-guitar.com/tab/jimmy-buffett/margaritaville-chords-344491"><span class="song">Margaritaville (1)</span><span class="pg">pp. 119–120</span></a></li>
+      <li><a href="#p121" data-first="121" data-last="121" data-files="Margaritaville (2).jpg" data-artist="Jimmy Buffett" data-ug="https://tabs.ultimate-guitar.com/tab/jimmy-buffett/margaritaville-chords-344491"><span class="song">Margaritaville (2)</span><span class="pg">p. 121</span></a></li>
+      <li><a href="#p122" data-first="122" data-last="123" data-files="Margaritaville (3).jpg" data-artist="Jimmy Buffett" data-ug="https://tabs.ultimate-guitar.com/tab/jimmy-buffett/margaritaville-chords-344491"><span class="song">Margaritaville (3)</span><span class="pg">pp. 122–123</span></a></li>
+      <li><a href="#p124" data-first="124" data-last="125" data-files="Marie Laveau.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/bobby-bare/marie-laveau-chords-1666017"><span class="song">Marie Laveau</span><span class="pg">pp. 124–125</span></a></li>
+      <li><a href="#p126" data-first="126" data-last="128" data-files="Maxwell&#x27;s Silver Hammer.jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/maxwells-silver-hammer-chords-373641"><span class="song">Maxwell&#x27;s Silver Hammer</span><span class="pg">pp. 126–128</span></a></li>
+      <li><a href="#p129" data-first="129" data-last="129" data-files="Me and Bobby McGee.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/kris-kristofferson/me-and-bobby-mcgee-chords-73411"><span class="song">Me and Bobby McGee</span><span class="pg">p. 129</span></a></li>
+      <li><a href="#p130" data-first="130" data-last="131" data-files="Mr. Bojangles.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/jerry-jeff-walker/mr-bojangles-chords-755252"><span class="song">Mr. Bojangles</span><span class="pg">pp. 130–131</span></a></li>
+      <li><a href="#p132" data-first="132" data-last="133" data-files="My Girl.jpg" data-artist="The Temptations" data-ug="https://tabs.ultimate-guitar.com/tab/the-temptations/my-girl-chords-86366"><span class="song">My Girl</span><span class="pg">pp. 132–133</span></a></li>
+      <li><a href="#p134" data-first="134" data-last="134" data-files="My Hometown (1).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/my-hometown-chords-1125062"><span class="song">My Hometown (1)</span><span class="pg">p. 134</span></a></li>
+      <li><a href="#p135" data-first="135" data-last="137" data-files="My Hometown (2).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/my-hometown-chords-1125062"><span class="song">My Hometown (2)</span><span class="pg">pp. 135–137</span></a></li>
+      <li class="letter" id="L-N">N</li>
+      <li><a href="#p138" data-first="138" data-last="138" data-files="Nobody Knows You When You&#x27;re Down and Out.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/eric-clapton/nobody-knows-you-when-youre-down-and-out-chords-114928"><span class="song">Nobody Knows You When You&#x27;re Down and Out</span><span class="pg">p. 138</span></a></li>
+      <li><a href="#p280" data-first="280" data-last="280" data-files="North Country Blues.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/north-country-blues-chords-1818447"><span class="song">North Country Blues</span><span class="pg">new</span></a></li>
+      <li><a href="#p281" data-first="281" data-last="281" data-files="Not Dark Yet.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/not-dark-yet-chords-444032"><span class="song">Not Dark Yet</span><span class="pg">new</span></a></li>
+      <li class="letter" id="L-O">O</li>
+      <li><a href="#p139" data-first="139" data-last="140" data-files="Ob-La-Di, Ob-La-Da.jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/ob-la-di-ob-la-da-chords-166166"><span class="song">Ob-La-Di, Ob-La-Da</span><span class="pg">pp. 139–140</span></a></li>
+      <li><a href="#p141" data-first="141" data-last="141" data-files="Octopus&#x27;s Garden (1).jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/octopuss-garden-chords-17333"><span class="song">Octopus&#x27;s Garden (1)</span><span class="pg">p. 141</span></a></li>
+      <li><a href="#p142" data-first="142" data-last="142" data-files="Octopus&#x27;s Garden (2).jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/octopuss-garden-chords-17333"><span class="song">Octopus&#x27;s Garden (2)</span><span class="pg">p. 142</span></a></li>
+      <li><a href="#p143" data-first="143" data-last="144" data-files="Oh, Pretty Woman.jpg" data-artist="Roy Orbison" data-ug="https://tabs.ultimate-guitar.com/tab/roy-orbison/oh-pretty-woman-chords-32331"><span class="song">Oh, Pretty Woman</span><span class="pg">pp. 143–144</span></a></li>
+      <li><a href="#p282" data-first="282" data-last="282" data-files="One Too Many Mornings.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/one-too-many-mornings-chords-632353"><span class="song">One Too Many Mornings</span><span class="pg">new</span></a></li>
+      <li><a href="#p145" data-first="145" data-last="146" data-files="Our House.jpg" data-artist="Crosby, Stills, Nash &amp; Young" data-ug="https://tabs.ultimate-guitar.com/tab/crosby-stills-nash-young/our-house-chords-1051275"><span class="song">Our House</span><span class="pg">pp. 145–146</span></a></li>
+      <li class="letter" id="L-P">P</li>
+      <li><a href="#p147" data-first="147" data-last="148" data-files="Paint It Black (1).jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/paint-it-black-chords-606572"><span class="song">Paint It Black (1)</span><span class="pg">pp. 147–148</span></a></li>
+      <li><a href="#p149" data-first="149" data-last="149" data-files="Paint It Black (2).jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/paint-it-black-chords-606572"><span class="song">Paint It Black (2)</span><span class="pg">p. 149</span></a></li>
+      <li><a href="#p150" data-first="150" data-last="151" data-files="Paradise (1).jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/paradise-chords-1051304"><span class="song">Paradise (1)</span><span class="pg">pp. 150–151</span></a></li>
+      <li><a href="#p152" data-first="152" data-last="153" data-files="Paradise (2).jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/paradise-chords-1051304"><span class="song">Paradise (2)</span><span class="pg">pp. 152–153</span></a></li>
+      <li><a href="#p154" data-first="154" data-last="154" data-files="Paradise (3).jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/paradise-chords-1051304"><span class="song">Paradise (3)</span><span class="pg">p. 154</span></a></li>
+      <li><a href="#p155" data-first="155" data-last="155" data-files="Paradise (4).jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/paradise-chords-1051304"><span class="song">Paradise (4)</span><span class="pg">p. 155</span></a></li>
+      <li><a href="#p156" data-first="156" data-last="157" data-files="Passing Through.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/leonard-cohen/passing-through-chords-64988"><span class="song">Passing Through</span><span class="pg">pp. 156–157</span></a></li>
+      <li><a href="#p158" data-first="158" data-last="158" data-files="Peaceful Easy Feeling.jpg" data-artist="Eagles" data-ug="https://tabs.ultimate-guitar.com/tab/eagles/peaceful-easy-feeling-chords-14299"><span class="song">Peaceful Easy Feeling</span><span class="pg">p. 158</span></a></li>
+      <li><a href="#p159" data-first="159" data-last="160" data-files="Peggy Sue (1).jpg" data-artist="Buddy Holly" data-ug="https://tabs.ultimate-guitar.com/tab/buddy-holly/peggy-sue-chords-61394"><span class="song">Peggy Sue (1)</span><span class="pg">pp. 159–160</span></a></li>
+      <li><a href="#p161" data-first="161" data-last="161" data-files="Peggy Sue (2).jpg" data-artist="Buddy Holly" data-ug="https://tabs.ultimate-guitar.com/tab/buddy-holly/peggy-sue-chords-61394"><span class="song">Peggy Sue (2)</span><span class="pg">p. 161</span></a></li>
+      <li><a href="#p162" data-first="162" data-last="163" data-files="A Pirate Looks at Forty (1).jpg" data-artist="Jimmy Buffett" data-ug="https://tabs.ultimate-guitar.com/tab/jimmy-buffett/a-pirate-looks-at-forty-chords-966513"><span class="song">A Pirate Looks at Forty (1)</span><span class="pg">pp. 162–163</span></a></li>
+      <li><a href="#p164" data-first="164" data-last="165" data-files="A Pirate Looks at Forty (2).jpg" data-artist="Jimmy Buffett" data-ug="https://tabs.ultimate-guitar.com/tab/jimmy-buffett/a-pirate-looks-at-forty-chords-966513"><span class="song">A Pirate Looks at Forty (2)</span><span class="pg">pp. 164–165</span></a></li>
+      <li><a href="#p166" data-first="166" data-last="167" data-files="Please Don&#x27;t Bury Me.jpg" data-artist="John Prine" data-ug="https://tabs.ultimate-guitar.com/tab/john-prine/please-dont-bury-me-chords-1718705"><span class="song">Please Don&#x27;t Bury Me</span><span class="pg">pp. 166–167</span></a></li>
+      <li><a href="#p168" data-first="168" data-last="169" data-files="Proud Mary (1).jpg" data-artist="Creedence Clearwater Revival" data-ug="https://tabs.ultimate-guitar.com/tab/creedence-clearwater-revival/proud-mary-chords-64067"><span class="song">Proud Mary (1)</span><span class="pg">pp. 168–169</span></a></li>
+      <li><a href="#p170" data-first="170" data-last="170" data-files="Proud Mary (2).jpg" data-artist="Creedence Clearwater Revival" data-ug="https://tabs.ultimate-guitar.com/tab/creedence-clearwater-revival/proud-mary-chords-64067"><span class="song">Proud Mary (2)</span><span class="pg">p. 170</span></a></li>
+      <li><a href="#p171" data-first="171" data-last="172" data-files="Puff the Magic Dragon.jpg" data-artist="Peter, Paul and Mary" data-ug="https://tabs.ultimate-guitar.com/tab/peter-paul-and-mary/puff-the-magic-dragon-chords-7412"><span class="song">Puff the Magic Dragon</span><span class="pg">pp. 171–172</span></a></li>
+      <li class="letter" id="L-R">R</li>
+      <li><a href="#p175" data-first="175" data-last="176" data-files="Reason to Believe.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/reason-to-believe-chords-412628"><span class="song">Reason to Believe</span><span class="pg">pp. 175–176</span></a></li>
+      <li><a href="#p173" data-first="173" data-last="174" data-files="Reason to Believe (Live).jpg" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/reason-to-believe-chords-412628"><span class="song">Reason to Believe (Live)</span><span class="pg">pp. 173–174</span></a></li>
+      <li><a href="#p283" data-first="283" data-last="283" data-files="Restless Farewell.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/restless-farewell-chords-2507475"><span class="song">Restless Farewell</span><span class="pg">new</span></a></li>
+      <li><a href="#p177" data-first="177" data-last="177" data-files="Ripple (1).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/ripple-chords-462863"><span class="song">Ripple (1)</span><span class="pg">p. 177</span></a></li>
+      <li><a href="#p178" data-first="178" data-last="178" data-files="Ripple (2).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/ripple-chords-462863"><span class="song">Ripple (2)</span><span class="pg">p. 178</span></a></li>
+      <li><a href="#p179" data-first="179" data-last="179" data-files="Ripple (3).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/ripple-chords-462863"><span class="song">Ripple (3)</span><span class="pg">p. 179</span></a></li>
+      <li><a href="#p180" data-first="180" data-last="180" data-files="Runaway (1).jpg" data-artist="Del Shannon" data-ug="https://tabs.ultimate-guitar.com/tab/del-shannon/runaway-chords-961346"><span class="song">Runaway (1)</span><span class="pg">p. 180</span></a></li>
+      <li><a href="#p181" data-first="181" data-last="181" data-files="Runaway (2).jpg" data-artist="Del Shannon" data-ug="https://tabs.ultimate-guitar.com/tab/del-shannon/runaway-chords-961346"><span class="song">Runaway (2)</span><span class="pg">p. 181</span></a></li>
+      <li><a href="#p182" data-first="182" data-last="182" data-files="Runaway (3).jpg" data-artist="Del Shannon" data-ug="https://tabs.ultimate-guitar.com/tab/del-shannon/runaway-chords-961346"><span class="song">Runaway (3)</span><span class="pg">p. 182</span></a></li>
+      <li><a href="#p183" data-first="183" data-last="184" data-files="Running on Empty (1).jpg" data-artist="Jackson Browne" data-ug="https://tabs.ultimate-guitar.com/tab/jackson-browne/running-on-empty-chords-62668"><span class="song">Running on Empty (1)</span><span class="pg">pp. 183–184</span></a></li>
+      <li><a href="#p185" data-first="185" data-last="186" data-files="Running on Empty (2).jpg" data-artist="Jackson Browne" data-ug="https://tabs.ultimate-guitar.com/tab/jackson-browne/running-on-empty-chords-62668"><span class="song">Running on Empty (2)</span><span class="pg">pp. 185–186</span></a></li>
+      <li class="letter" id="L-S">S</li>
+      <li><a href="#p187" data-first="187" data-last="187" data-files="Seminole Wind.jpg" data-artist="John Anderson" data-ug="https://tabs.ultimate-guitar.com/tab/john-anderson/seminole-wind-chords-60082"><span class="song">Seminole Wind</span><span class="pg">p. 187</span></a></li>
+      <li><a href="#p188" data-first="188" data-last="189" data-files="(Sittin&#x27; On) The Dock of the Bay (1).jpg" data-artist="Otis Redding" data-ug="https://tabs.ultimate-guitar.com/tab/otis-redding/sittin-on-the-dock-of-the-bay-chords-1904023"><span class="song">(Sittin&#x27; On) The Dock of the Bay (1)</span><span class="pg">pp. 188–189</span></a></li>
+      <li><a href="#p190" data-first="190" data-last="190" data-files="(Sittin&#x27; On) The Dock of the Bay (2).jpg" data-artist="Otis Redding" data-ug="https://tabs.ultimate-guitar.com/tab/otis-redding/sittin-on-the-dock-of-the-bay-chords-1904023"><span class="song">(Sittin&#x27; On) The Dock of the Bay (2)</span><span class="pg">p. 190</span></a></li>
+      <li><a href="#p191" data-first="191" data-last="192" data-files="Slip Slidin&#x27; Away (1).jpg" data-artist="Paul Simon" data-ug="https://tabs.ultimate-guitar.com/tab/paul-simon/slip-slidin-away-chords-1052992"><span class="song">Slip Slidin&#x27; Away (1)</span><span class="pg">pp. 191–192</span></a></li>
+      <li><a href="#p193" data-first="193" data-last="194" data-files="Slip Slidin&#x27; Away (2).jpg" data-artist="Paul Simon" data-ug="https://tabs.ultimate-guitar.com/tab/paul-simon/slip-slidin-away-chords-1052992"><span class="song">Slip Slidin&#x27; Away (2)</span><span class="pg">pp. 193–194</span></a></li>
+      <li><a href="#p195" data-first="195" data-last="196" data-files="Solitary Man.jpg" data-artist="Neil Diamond" data-ug="https://tabs.ultimate-guitar.com/tab/neil-diamond/solitary-man-chords-66314"><span class="song">Solitary Man</span><span class="pg">pp. 195–196</span></a></li>
+      <li><a href="#p197" data-first="197" data-last="198" data-files="Sound of Silence.jpg" data-artist="Simon &amp; Garfunkel" data-ug="https://tabs.ultimate-guitar.com/tab/simon-garfunkel/the-sound-of-silence-chords-159157"><span class="song">Sound of Silence</span><span class="pg">pp. 197–198</span></a></li>
+      <li><a href="#p203" data-first="203" data-last="203" data-files="St. James Infirmary Blues.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/louis-armstrong/st-james-infirmary-chords-1780346"><span class="song">St. James Infirmary Blues</span><span class="pg">p. 203</span></a></li>
+      <li><a href="#p199" data-first="199" data-last="200" data-files="Stand By Me (1).jpg" data-artist="Ben E. King" data-ug="https://tabs.ultimate-guitar.com/tab/ben-e-king/stand-by-me-chords-1724608"><span class="song">Stand By Me (1)</span><span class="pg">pp. 199–200</span></a></li>
+      <li><a href="#p201" data-first="201" data-last="202" data-files="Stand By Me (2).jpg" data-artist="Ben E. King" data-ug="https://tabs.ultimate-guitar.com/tab/ben-e-king/stand-by-me-chords-1724608"><span class="song">Stand By Me (2)</span><span class="pg">pp. 201–202</span></a></li>
+      <li><a href="#p204" data-first="204" data-last="205" data-files="Streets of London.jpg" data-artist="Ralph McTell" data-ug="https://tabs.ultimate-guitar.com/tab/ralph-mctell/streets-of-london-chords-76373"><span class="song">Streets of London</span><span class="pg">pp. 204–205</span></a></li>
+      <li><a href="#p284" data-first="284" data-last="284" data-files="Stuck Inside of Mobile.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/stuck-inside-of-mobile-with-the-memphis-blues-again-chords-1472079"><span class="song">Stuck Inside of Mobile with the Memphis Blues Again</span><span class="pg">new</span></a></li>
+      <li><a href="#p206" data-first="206" data-last="207" data-files="Sympathy for the Devil.jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/sympathy-for-the-devil-chords-1088589"><span class="song">Sympathy for the Devil</span><span class="pg">pp. 206–207</span></a></li>
+      <li class="letter" id="L-T">T</li>
+      <li><a href="#p208" data-first="208" data-last="209" data-files="Take It Easy (1).jpg" data-artist="Eagles" data-ug="https://tabs.ultimate-guitar.com/tab/eagles/take-it-easy-chords-14322"><span class="song">Take It Easy (1)</span><span class="pg">pp. 208–209</span></a></li>
+      <li><a href="#p210" data-first="210" data-last="211" data-files="Take It Easy (2).jpg" data-artist="Eagles" data-ug="https://tabs.ultimate-guitar.com/tab/eagles/take-it-easy-chords-14322"><span class="song">Take It Easy (2)</span><span class="pg">pp. 210–211</span></a></li>
+      <li><a href="#p212" data-first="212" data-last="212" data-files="Teach Your Children.jpg" data-artist="Crosby, Stills, Nash &amp; Young" data-ug="https://tabs.ultimate-guitar.com/tab/crosby-stills-nash-young/teach-your-children-chords-64088"><span class="song">Teach Your Children</span><span class="pg">p. 212</span></a></li>
+      <li><a href="#p213" data-first="213" data-last="213" data-files="A Teenager in Love.jpg" data-artist="Dion and the Belmonts" data-ug="https://tabs.ultimate-guitar.com/tab/dion-the-belmonts/a-teenager-in-love-chords-67097"><span class="song">A Teenager in Love</span><span class="pg">p. 213</span></a></li>
+      <li><a href="#p214" data-first="214" data-last="214" data-files="That&#x27;s What You Get for Loving Me.jpg" data-artist="Gordon Lightfoot" data-ug="https://tabs.ultimate-guitar.com/tab/gordon-lightfoot/thats-what-you-get-for-loving-me-chords-1871124"><span class="song">That&#x27;s What You Get for Loving Me</span><span class="pg">p. 214</span></a></li>
+      <li><a href="#p215" data-first="215" data-last="215" data-files="There But for Fortune.jpg" data-artist="Phil Ochs" data-ug="https://tabs.ultimate-guitar.com/tab/phil-ochs/there-but-for-fortune-chords-1094585"><span class="song">There But for Fortune</span><span class="pg">p. 215</span></a></li>
+      <li><a href="#p216" data-first="216" data-last="216" data-files="These Days.jpg" data-artist="Jackson Browne" data-ug="https://tabs.ultimate-guitar.com/tab/jackson-browne/these-days-chords-62678"><span class="song">These Days</span><span class="pg">p. 216</span></a></li>
+      <li><a href="#p217" data-first="217" data-last="219" data-files="Things Have Changed.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/things-have-changed-chords-1867632"><span class="song">Things Have Changed (1)</span><span class="pg">pp. 217–219</span></a></li>
+      <li><a href="#p285" data-first="285" data-last="285" data-files="Things Have Changed (2).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/things-have-changed-chords-1867632"><span class="song">Things Have Changed (2)</span><span class="pg">new</span></a></li>
+      <li><a href="#p220" data-first="220" data-last="221" data-files="This Land Is Your Land (1).jpg" data-artist="Woody Guthrie" data-ug="https://tabs.ultimate-guitar.com/tab/woody-guthrie/this-land-is-your-land-chords-1054304"><span class="song">This Land Is Your Land (1)</span><span class="pg">pp. 220–221</span></a></li>
+      <li><a href="#p222" data-first="222" data-last="222" data-files="This Land Is Your Land (2).jpg" data-artist="Woody Guthrie" data-ug="https://tabs.ultimate-guitar.com/tab/woody-guthrie/this-land-is-your-land-chords-1054304"><span class="song">This Land Is Your Land (2)</span><span class="pg">p. 222</span></a></li>
+      <li><a href="#p223" data-first="223" data-last="223" data-files="This Land Is Your Land (3).jpg" data-artist="Woody Guthrie" data-ug="https://tabs.ultimate-guitar.com/tab/woody-guthrie/this-land-is-your-land-chords-1054304"><span class="song">This Land Is Your Land (3)</span><span class="pg">p. 223</span></a></li>
+      <li><a href="#p224" data-first="224" data-last="225" data-files="The Times They Are A-Changin&#x27; (1).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/the-times-they-are-a-changin-chords-14943"><span class="song">The Times They Are A-Changin&#x27; (1)</span><span class="pg">pp. 224–225</span></a></li>
+      <li><a href="#p226" data-first="226" data-last="226" data-files="The Times They Are A-Changin&#x27; (2).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/the-times-they-are-a-changin-chords-14943"><span class="song">The Times They Are A-Changin&#x27; (2)</span><span class="pg">p. 226</span></a></li>
+      <li><a href="#p286" data-first="286" data-last="286" data-files="Tombstone Blues.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/tombstone-blues-chords-2691501"><span class="song">Tombstone Blues</span><span class="pg">new</span></a></li>
+      <li><a href="#p227" data-first="227" data-last="228" data-files="Tomorrow Is a Long Time.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/tomorrow-is-a-long-time-chords-1055193"><span class="song">Tomorrow Is a Long Time</span><span class="pg">pp. 227–228</span></a></li>
+      <li><a href="#p287" data-first="287" data-last="287" data-files="Tomorrow is a Long TimeA.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/tomorrow-is-a-long-time-chords-1055193"><span class="song">Tomorrow Is a Long Time (Chords)</span><span class="pg">new</span></a></li>
+      <li><a href="#p288" data-first="288" data-last="288" data-files="Tomorrow Is A  Long TimeB.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/tomorrow-is-a-long-time-ukulele-1356060"><span class="song">Tomorrow Is a Long Time (Ukulele)</span><span class="pg">new</span></a></li>
+      <li><a href="#p229" data-first="229" data-last="229" data-files="Tower of Song.jpg" data-artist="Leonard Cohen" data-ug="https://tabs.ultimate-guitar.com/tab/leonard-cohen/tower-of-song-chords-65002"><span class="song">Tower of Song</span><span class="pg">p. 229</span></a></li>
+      <li><a href="#p230" data-first="230" data-last="230" data-files="Turn! Turn! Turn!.jpg" data-artist="The Byrds" data-ug="https://tabs.ultimate-guitar.com/tab/the-byrds/turn-turn-turn-to-everything-there-is-a-season-chords-1055233"><span class="song">Turn! Turn! Turn!</span><span class="pg">p. 230</span></a></li>
+      <li class="letter" id="L-U">U</li>
+      <li><a href="#p231" data-first="231" data-last="231" data-files="Uncle John&#x27;s Band (1).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/uncle-johns-band-chords-1055464"><span class="song">Uncle John&#x27;s Band (1)</span><span class="pg">p. 231</span></a></li>
+      <li><a href="#p232" data-first="232" data-last="232" data-files="Uncle John&#x27;s Band (2).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/uncle-johns-band-chords-1055464"><span class="song">Uncle John&#x27;s Band (2)</span><span class="pg">p. 232</span></a></li>
+      <li><a href="#p233" data-first="233" data-last="233" data-files="Uncle John&#x27;s Band (3).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/uncle-johns-band-chords-1055464"><span class="song">Uncle John&#x27;s Band (3)</span><span class="pg">p. 233</span></a></li>
+      <li><a href="#p234" data-first="234" data-last="235" data-files="Uncle John&#x27;s Band (4).jpg" data-artist="Grateful Dead" data-ug="https://tabs.ultimate-guitar.com/tab/grateful-dead/uncle-johns-band-chords-1055464"><span class="song">Uncle John&#x27;s Band (4)</span><span class="pg">pp. 234–235</span></a></li>
+      <li class="letter" id="L-V">V</li>
+      <li><a href="#p236" data-first="236" data-last="237" data-files="Visions of Johanna.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/visions-of-johanna-chords-1055493"><span class="song">Visions of Johanna</span><span class="pg">pp. 236–237</span></a></li>
+      <li class="letter" id="L-W">W</li>
+      <li><a href="#p238" data-first="238" data-last="238" data-files="Wagon Wheel (1).jpg" data-artist="Old Crow Medicine Show" data-ug="https://tabs.ultimate-guitar.com/tab/old-crow-medicine-show/wagon-wheel-chords-754823"><span class="song">Wagon Wheel (1)</span><span class="pg">p. 238</span></a></li>
+      <li><a href="#p239" data-first="239" data-last="239" data-files="Wagon Wheel (2).jpg" data-artist="Old Crow Medicine Show" data-ug="https://tabs.ultimate-guitar.com/tab/old-crow-medicine-show/wagon-wheel-chords-754823"><span class="song">Wagon Wheel (2)</span><span class="pg">p. 239</span></a></li>
+      <li><a href="#p240" data-first="240" data-last="240" data-files="Wagon Wheel (3).jpg" data-artist="Old Crow Medicine Show" data-ug="https://tabs.ultimate-guitar.com/tab/old-crow-medicine-show/wagon-wheel-chords-754823"><span class="song">Wagon Wheel (3)</span><span class="pg">p. 240</span></a></li>
+      <li><a href="#p241" data-first="241" data-last="242" data-files="Waitin&#x27; on a Sunny Day (1).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/waitin-on-a-sunny-day-chords-84486"><span class="song">Waitin&#x27; on a Sunny Day (1)</span><span class="pg">pp. 241–242</span></a></li>
+      <li><a href="#p243" data-first="243" data-last="244" data-files="Waitin&#x27; on a Sunny Day (2).jpg" data-artist="Bruce Springsteen" data-ug="https://tabs.ultimate-guitar.com/tab/bruce-springsteen/waitin-on-a-sunny-day-chords-84486"><span class="song">Waitin&#x27; on a Sunny Day (2)</span><span class="pg">pp. 243–244</span></a></li>
+      <li><a href="#p245" data-first="245" data-last="245" data-files="Wake Me Up (1).jpg" data-artist="Avicii" data-ug="https://tabs.ultimate-guitar.com/tab/avicii/wake-me-up-chords-1397194"><span class="song">Wake Me Up (1)</span><span class="pg">p. 245</span></a></li>
+      <li><a href="#p246" data-first="246" data-last="247" data-files="Wake Me Up (2).jpg" data-artist="Avicii" data-ug="https://tabs.ultimate-guitar.com/tab/avicii/wake-me-up-chords-1397194"><span class="song">Wake Me Up (2)</span><span class="pg">pp. 246–247</span></a></li>
+      <li><a href="#p249" data-first="249" data-last="249" data-files="Walk Right In (C).jpg" data-artist="The Rooftop Singers" data-ug="https://tabs.ultimate-guitar.com/tab/the-rooftop-singers/walk-right-in-chords-1460509"><span class="song">Walk Right In (C)</span><span class="pg">p. 249</span></a></li>
+      <li><a href="#p248" data-first="248" data-last="248" data-files="Walk Right In (G).jpg" data-artist="The Rooftop Singers" data-ug="https://tabs.ultimate-guitar.com/tab/the-rooftop-singers/walk-right-in-chords-1460509"><span class="song">Walk Right In (G)</span><span class="pg">p. 248</span></a></li>
+      <li><a href="#p250" data-first="250" data-last="251" data-files="The Weight.jpg" data-artist="The Band" data-ug="https://tabs.ultimate-guitar.com/tab/the-band/the-weight-chords-61592"><span class="song">The Weight</span><span class="pg">pp. 250–251</span></a></li>
+      <li><a href="#p252" data-first="252" data-last="253" data-files="Werewolves of London.jpg" data-artist="Warren Zevon" data-ug="https://tabs.ultimate-guitar.com/tab/warren-zevon/werewolves-of-london-chords-1088946"><span class="song">Werewolves of London</span><span class="pg">pp. 252–253</span></a></li>
+      <li><a href="#p289" data-first="289" data-last="289" data-files="When I Paint My Masterpiece.jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/when-i-paint-my-masterpiece-chords-14951"><span class="song">When I Paint My Masterpiece</span><span class="pg">new</span></a></li>
+      <li><a href="#p254" data-first="254" data-last="254" data-files="When I&#x27;m Sixty-Four.jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/when-im-sixty-four-chords-436893"><span class="song">When I&#x27;m Sixty-Four</span><span class="pg">p. 254</span></a></li>
+      <li><a href="#p255" data-first="255" data-last="256" data-files="When the Saints Go Marchin&#x27; In.jpg" data-ug="https://tabs.ultimate-guitar.com/tab/misc-traditional/when-the-saints-go-marching-in-chords-1764942"><span class="song">When the Saints Go Marchin&#x27; In</span><span class="pg">pp. 255–256</span></a></li>
+      <li><a href="#p257" data-first="257" data-last="257" data-files="White Rabbit.jpg" data-artist="Jefferson Airplane" data-ug="https://tabs.ultimate-guitar.com/tab/jefferson-airplane/white-rabbit-chords-10796"><span class="song">White Rabbit</span><span class="pg">p. 257</span></a></li>
+      <li><a href="#p258" data-first="258" data-last="259" data-files="Wicked Game.jpg" data-artist="Chris Isaak" data-ug="https://tabs.ultimate-guitar.com/tab/chris-isaak/wicked-game-chords-11066"><span class="song">Wicked Game</span><span class="pg">pp. 258–259</span></a></li>
+      <li><a href="#p260" data-first="260" data-last="260" data-files="Wild Horses.jpg" data-artist="The Rolling Stones" data-ug="https://tabs.ultimate-guitar.com/tab/the-rolling-stones/wild-horses-chords-860978"><span class="song">Wild Horses</span><span class="pg">p. 260</span></a></li>
+      <li><a href="#p261" data-first="261" data-last="261" data-files="Willin&#x27; (1).jpg" data-artist="Little Feat" data-ug="https://tabs.ultimate-guitar.com/tab/little-feat/willin-chords-74242"><span class="song">Willin&#x27; (1)</span><span class="pg">p. 261</span></a></li>
+      <li><a href="#p262" data-first="262" data-last="262" data-files="Willin&#x27; (2).jpg" data-artist="Little Feat" data-ug="https://tabs.ultimate-guitar.com/tab/little-feat/willin-chords-74242"><span class="song">Willin&#x27; (2)</span><span class="pg">p. 262</span></a></li>
+      <li><a href="#p263" data-first="263" data-last="264" data-files="With a Little Help From My Friends.jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/with-a-little-help-from-my-friends-chords-682919"><span class="song">With a Little Help From My Friends</span><span class="pg">pp. 263–264</span></a></li>
+      <li><a href="#p265" data-first="265" data-last="266" data-files="The Wreck of the Edmund Fitzgerald.jpg" data-artist="Gordon Lightfoot" data-ug="https://tabs.ultimate-guitar.com/tab/gordon-lightfoot/the-wreck-of-the-edmund-fitzgerald-chords-1431247"><span class="song">The Wreck of the Edmund Fitzgerald</span><span class="pg">pp. 265–266</span></a></li>
+      <li class="letter" id="L-Y">Y</li>
+      <li><a href="#p267" data-first="267" data-last="267" data-files="You Ain&#x27;t Goin&#x27; Nowhere (1).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/you-aint-goin-nowhere-chords-1200512"><span class="song">You Ain&#x27;t Goin&#x27; Nowhere (1)</span><span class="pg">p. 267</span></a></li>
+      <li><a href="#p268" data-first="268" data-last="268" data-files="You Ain&#x27;t Goin&#x27; Nowhere (2).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/you-aint-goin-nowhere-chords-1200512"><span class="song">You Ain&#x27;t Goin&#x27; Nowhere (2)</span><span class="pg">p. 268</span></a></li>
+      <li><a href="#p290" data-first="290" data-last="290" data-files="You Ain&#x27;t Goin&#x27; Nowhere (3).jpg" data-artist="Bob Dylan" data-ug="https://tabs.ultimate-guitar.com/tab/bob-dylan/you-aint-goin-nowhere-chords-1200512"><span class="song">You Ain&#x27;t Goin&#x27; Nowhere (3)</span><span class="pg">new</span></a></li>
+      <li><a href="#p269" data-first="269" data-last="269" data-files="You Never Can Tell.jpg" data-artist="Chuck Berry"><span class="song">You Never Can Tell</span><span class="pg">p. 269</span></a></li>
+      <li><a href="#p270" data-first="270" data-last="270" data-files="You&#x27;ve Got to Hide Your Love Away.jpg" data-artist="The Beatles" data-ug="https://tabs.ultimate-guitar.com/tab/the-beatles/youve-got-to-hide-your-love-away-chords-17403"><span class="song">You&#x27;ve Got to Hide Your Love Away</span><span class="pg">p. 270</span></a></li>
+    </ol>
+    <div id="none" hidden>No titles match.</div>
+  </nav>
+
+  <main id="viewer">
+    <div class="inner">
+      <div class="song-head">
+        <h2 id="song-title"></h2>
+        <a id="ug-link" class="ug" target="_blank" rel="noopener">Ultimate Guitar ↗</a>
+        <button id="prev" type="button">‹ Previous</button>
+        <button id="next" type="button">Next ›</button>
+      </div>
+      <div id="pages"></div>
+    </div>
+  </main>
+
+</div>
+
+<script>
+(function () {
+  var IMAGE_DIR = 'Images/';            // folder holding AdobeMerge_Page_001.jpg … and added images
+  var STORE_KEY = 'songbook-added';     // songs added with the Add button (saved in this browser only)
+  var list = document.getElementById('list');
+  var lettersBar = document.querySelector('.letters');
+  var viewer = document.getElementById('viewer');
+  var pages = document.getElementById('pages');
+  var titleEl = document.getElementById('song-title');
+  var countEl = document.querySelector('.titles-head h1 small');
+  var prev = document.getElementById('prev');
+  var next = document.getElementById('next');
+  var current = null;
+
+  function links() { return Array.prototype.slice.call(list.querySelectorAll('a')); }
+  function file(n) { return IMAGE_DIR + 'AdobeMerge_Page_' + ('00' + n).slice(-3) + '.jpg'; }
+  // Each page: the title-named image, with the original AdobeMerge_Page_NNN.jpg name as a fallback.
+  function sources(a) {
+    if (a.dataset.src) return [{ src: a.dataset.src }];
+    var names = a.dataset.files ? a.dataset.files.split('|') : [];
+    var first = +a.dataset.first, last = +a.dataset.last;
+    if (names.length === 1 && last > first) {
+      // One merged image for a multi-page song; if it's missing, show the separate pages instead.
+      var base = names[0].replace(/\.jpg$/i, ''), parts = [];
+      for (var p = 1; p <= last - first + 1; p++) {
+        parts.push({ src: IMAGE_DIR + encodeURIComponent(base + ' - page ' + p + '.jpg'), old: file(first + p - 1) });
+      }
+      return [{ src: IMAGE_DIR + encodeURIComponent(names[0]), parts: parts }];
+    }
+    var out = [];
+    for (var n = +a.dataset.first, k = 0; n <= +a.dataset.last; n++, k++) {
+      out.push(names[k] ? { src: IMAGE_DIR + encodeURIComponent(names[k]), old: file(n) } : { src: file(n) });
+    }
+    return out;
+  }
+
+  // One image (linked to the full-size file), with fallbacks if the file isn't there.
+  function pageNode(s, alt) {
+    var link = document.createElement('a');
+    link.href = s.src;
+    link.target = '_blank';
+    var img = document.createElement('img');
+    img.alt = alt;
+    img.onerror = function () {
+      img.onerror = null;
+      if (s.parts) {
+        link.replaceWith.apply(link, s.parts.map(function (part, k) { return pageNode(part, alt + ', page ' + (k + 1)); }));
+      } else if (s.old) {
+        img.src = s.old;
+        link.href = s.old;
+      }
+    };
+    img.src = s.src;
+    link.appendChild(img);
+    return link;
+  }
+
+  // Ultimate Guitar link: the song's chords page if one was chosen, otherwise a search by its title without version tags like (2), (Alt), (lyrics), plus the artist if known.
+  var ugLink = document.getElementById('ug-link');
+  function ugSearch(a, name) {
+    if (a.dataset.ug) return a.dataset.ug;   // chosen chords page
+    var q = a.dataset.search || name.replace(/\s*\((\d+|alt|lyrics|live|chords|ukulele|[A-G])\)$/i, '');
+    if (a.dataset.artist) q += ' ' + a.dataset.artist;
+    return 'https://www.ultimate-guitar.com/search.php?search_type=title&value=' + encodeURIComponent(q);
+  }
+
+  function show(a, scrollList) {
+    if (!a) return;
+    var all = links();
+    var i = all.indexOf(a);
+    var name = a.querySelector('.song').textContent;
+    if (current) current.classList.remove('active');
+    current = a;
+    a.classList.add('active');
+    titleEl.textContent = name + ' ';
+    var small = document.createElement('small');
+    small.textContent = '· ' + a.querySelector('.pg').textContent;
+    titleEl.appendChild(small);
+    pages.textContent = '';
+    sources(a).forEach(function (s, k, all) {
+      pages.appendChild(pageNode(s, all.length > 1 ? name + ', page ' + (k + 1) : name));
+    });
+    viewer.scrollTop = 0;
+    prev.disabled = i <= 0;
+    next.disabled = i === all.length - 1;
+    ugLink.href = ugSearch(a, name);
+    ugLink.title = (a.dataset.ug ? 'Open the chords for ' : 'Search Ultimate Guitar for ') + name;
+    document.title = name + ' – Songbook';
+    if (scrollList) a.scrollIntoView({ block: 'nearest' });
+  }
+
+  function fromHash() {
+    var h = location.hash;
+    var hit = links().filter(function (a) { return a.getAttribute('href') === h; })[0];
+    if (hit) { show(hit, true); return true; }
+    return false;
+  }
+
+  window.addEventListener('hashchange', fromHash);
+  function step(d) {
+    var all = links(), i = all.indexOf(current) + d;
+    if (i >= 0 && i < all.length) location.hash = all[i].getAttribute('href');
+  }
+  prev.addEventListener('click', function () { step(-1); });
+  next.addEventListener('click', function () { step(1); });
+
+  // Letter shortcuts scroll the title list without changing the selected song.
+  lettersBar.addEventListener('click', function (e) {
+    var a = e.target.closest('a');
+    if (!a) return;
+    e.preventDefault();
+    var target = document.getElementById(a.getAttribute('href').slice(1));
+    if (target) list.scrollTop = target.offsetTop - list.offsetTop;
+  });
+
+  // Filter box
+  var filter = document.getElementById('filter');
+  function applyFilter() {
+    var q = filter.value.trim().toLowerCase();
+    var any = false;
+    links().forEach(function (a) {
+      var hit = a.textContent.toLowerCase().indexOf(q) !== -1;
+      a.parentNode.hidden = !hit;
+      any = any || hit;
+    });
+    list.querySelectorAll('.letter').forEach(function (li) { li.hidden = q !== ''; });
+    document.getElementById('none').hidden = any;
+  }
+  filter.addEventListener('input', applyFilter);
+
+  // ---------- Add button ----------
+  var addForm = document.getElementById('add-form');
+  var addName = document.getElementById('add-name');
+  var addMsg = document.getElementById('add-msg');
+
+  function message(text, isError) {
+    addMsg.textContent = text;
+    addMsg.className = isError ? 'error' : '';
+    addMsg.hidden = !text;
+  }
+  function sortKey(t) { return t.trim().replace(/^\(/, '').replace(/^(the|a|an)\s+/i, '').trim(); }
+  function letterOf(t) { var c = sortKey(t).charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; }
+  function compare(a, b) {
+    return sortKey(a).localeCompare(sortKey(b), 'en', { sensitivity: 'base', ignorePunctuation: true, numeric: true });
+  }
+  function titleFromFile(f) {
+    return f.split(/[\/\\]/).pop().replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+  }
+  function srcFor(f) { return /[\/\\]|^https?:/i.test(f) ? f.replace(/\\/g, '/') : IMAGE_DIR + f; }
+  function slug(f) { return 'f-' + f.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+  function updateCount() { if (countEl) countEl.textContent = '· ' + links().length + ' songs'; }
+
+  function loadSaved() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch (e) { return []; }
+  }
+  function save(entries) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(entries)); return true; } catch (e) { return false; }
+  }
+
+  // Find or create the letter heading for a title.
+  function headingFor(L) {
+    var h = document.getElementById('L-' + L);
+    if (h) return h;
+    h = document.createElement('li');
+    h.className = 'letter';
+    h.id = 'L-' + L;
+    h.textContent = L;
+    var later = Array.prototype.filter.call(list.querySelectorAll('.letter'), function (x) { return x.textContent > L; })[0];
+    list.insertBefore(h, later || null);
+    var jump = document.createElement('a');
+    jump.href = '#L-' + L;
+    jump.textContent = L;
+    var laterJump = Array.prototype.filter.call(lettersBar.querySelectorAll('a'), function (x) { return x.textContent > L; })[0];
+    lettersBar.insertBefore(jump, laterJump || null);
+    return h;
+  }
+
+  function insertEntry(entry) {
+    var li = document.createElement('li');
+    li.className = 'added';
+    var a = document.createElement('a');
+    a.href = '#' + slug(entry.file);
+    a.dataset.src = srcFor(entry.file);
+    a.dataset.file = entry.file;
+    var song = document.createElement('span');
+    song.className = 'song';
+    song.textContent = entry.title;
+    var pg = document.createElement('span');
+    pg.className = 'pg';
+    pg.textContent = 'added';
+    a.appendChild(song);
+    a.appendChild(pg);
+    var rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'remove';
+    rm.title = 'Remove ' + entry.title;
+    rm.setAttribute('aria-label', 'Remove ' + entry.title);
+    rm.textContent = '×';
+    rm.addEventListener('click', function () { removeEntry(entry.file, li); });
+    li.appendChild(a);
+    li.appendChild(rm);
+
+    // Alphabetical place inside its letter group
+    var heading = headingFor(letterOf(entry.title));
+    var node = heading.nextElementSibling, before = null;
+    while (node && !node.classList.contains('letter')) {
+      var s = node.querySelector('.song');
+      if (s && compare(entry.title, s.textContent) < 0) { before = node; break; }
+      node = node.nextElementSibling;
+    }
+    list.insertBefore(li, before || node);
+    return a;
+  }
+
+  function removeEntry(f, li) {
+    save(loadSaved().filter(function (e) { return e.file.toLowerCase() !== f.toLowerCase(); }));
+    var heading = li.previousElementSibling;
+    while (heading && !heading.classList.contains('letter')) heading = heading.previousElementSibling;
+    var wasCurrent = current && li.contains(current);
+    li.remove();
+    // Drop a letter heading that no longer has any songs
+    if (heading && (!heading.nextElementSibling || heading.nextElementSibling.classList.contains('letter'))) {
+      var jump = lettersBar.querySelector('a[href="#' + heading.id + '"]');
+      if (jump) jump.remove();
+      heading.remove();
+    }
+    updateCount();
+    message('Removed ' + f + '.', false);
+    if (wasCurrent) { current = null; location.hash = links()[0].getAttribute('href'); }
+  }
+
+  addForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = addName.value.trim();
+    if (!f) { message('Type the image file name first.', true); return; }
+    if (!/\.[a-z0-9]+$/i.test(f)) f += '.jpg';
+    var exists = links().filter(function (a) { return (a.dataset.file || '').toLowerCase() === f.toLowerCase(); })[0];
+    if (exists) { message(f + ' is already in the list.', true); location.hash = exists.getAttribute('href'); return; }
+
+    message('Checking ' + srcFor(f) + ' …', false);
+    var probe = new Image();
+    probe.onload = function () {
+      var entry = { file: f, title: titleFromFile(f) };
+      var a = insertEntry(entry);
+      var saved = loadSaved();
+      saved.push(entry);
+      var stored = save(saved);
+      updateCount();
+      applyFilter();
+      addName.value = '';
+      message('Added ' + entry.title + '.' + (stored ? '' : ' (This browser can’t keep it after a reload.)'), false);
+      location.hash = a.getAttribute('href');
+    };
+    probe.onerror = function () {
+      message('Can’t find ' + srcFor(f) + '. Put the image in the Images folder first and check the spelling (capitals matter).', true);
+    };
+    probe.src = srcFor(f);
+  });
+
+  // Re-add songs saved earlier in this browser
+  loadSaved().forEach(function (entry) {
+    if (entry && entry.file && entry.title) insertEntry(entry);
+  });
+  updateCount();
+
+  if (!fromHash()) show(links()[0], false);
+})();
+</script>
+
+</body>
+</html>
