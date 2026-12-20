@@ -180,6 +180,36 @@
     box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
   }
 
+  .img-missing {
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    color: var(--ink);
+    background: var(--accent-bg);
+    border: 1px dashed var(--accent);
+    border-radius: 6px;
+  }
+  #pedal-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%) translateY(12px);
+    max-width: calc(100% - 32px);
+    padding: 8px 16px;
+    font-weight: 600;
+    color: var(--panel);
+    background: var(--ink);
+    border-radius: 999px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #pedal-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media print { #pedal-toast { display: none; } }
+
   @media (max-width: 760px) {
     .layout { grid-template-columns: 1fr; grid-template-rows: 40vh minmax(0, 1fr); }
     .titles { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -446,6 +476,14 @@
 <script>
 (function () {
   var IMAGE_DIR = 'Images/';            // folder holding AdobeMerge_Page_001.jpg … and added images
+  // When the page is opened from a file on this computer but not from the MergedFiles folder
+  // (for example from Downloads), look for the scans in the MergedFiles folder itself.
+  var HOME_DIR = 'file:///K:/My%20Drive/Scansnap/MergedFiles/Images/';
+  function altSrc(u) {
+    if (location.protocol !== 'file:' || u.indexOf(IMAGE_DIR) !== 0) return null;
+    var alt = HOME_DIR + u.slice(IMAGE_DIR.length);
+    return alt === new URL(u, location.href).href ? null : alt;
+  }
   var STORE_KEY = 'songbook-added';     // songs added with the Add button (saved in this browser only)
   var list = document.getElementById('list');
   var lettersBar = document.querySelector('.letters');
@@ -481,21 +519,33 @@
 
   // One image (linked to the full-size file), with fallbacks if the file isn't there.
   function pageNode(s, alt) {
+    // Places to try, in order: the image next to the page, its original AdobeMerge name,
+    // then the same two in the MergedFiles folder.
+    var tries = [s.src];
+    if (s.old) tries.push(s.old);
+    tries.slice().forEach(function (u) { var a2 = altSrc(u); if (a2) tries.push(a2); });
     var link = document.createElement('a');
-    link.href = s.src;
     link.target = '_blank';
     var img = document.createElement('img');
     img.alt = alt;
+    var k = 0;
+    function attempt() { img.src = tries[k]; link.href = tries[k]; }
     img.onerror = function () {
+      k++;
+      if (k < tries.length) { attempt(); return; }
       img.onerror = null;
       if (s.parts) {
-        link.replaceWith.apply(link, s.parts.map(function (part, k) { return pageNode(part, alt + ', page ' + (k + 1)); }));
-      } else if (s.old) {
-        img.src = s.old;
-        link.href = s.old;
+        link.replaceWith.apply(link, s.parts.map(function (part, n) { return pageNode(part, alt + ', page ' + (n + 1)); }));
+        return;
       }
+      var name = decodeURIComponent(s.src.slice(s.src.lastIndexOf('/') + 1));
+      var box = document.createElement('div');
+      box.className = 'img-missing';
+      box.textContent = 'Can’t find the scan “' + name + '”. Open Index.html from your MergedFiles folder, '
+        + 'next to the Images folder' + (location.protocol === 'file:' ? '.' : ', and check that this image was uploaded to the Images folder on the website.');
+      link.replaceWith(box);
     };
-    img.src = s.src;
+    attempt();
     link.appendChild(img);
     return link;
   }
@@ -546,6 +596,67 @@
     var all = links(), i = all.indexOf(current) + d;
     if (i >= 0 && i < all.length) location.hash = all[i].getAttribute('href');
   }
+  // ---------- Page-turner pedal (STOMP etc.) ----------
+  // The pedal sends ordinary keys. Forward: Page Down, Down/Right arrow, Space.
+  // Back: Page Up, Up/Left arrow, Shift+Space. Each press scrolls the song about
+  // one screen; at the end of a song the next press moves to the next song.
+  var FORWARD = { PageDown: 1, ArrowDown: 1, ArrowRight: 1, ' ': 1, Spacebar: 1 };
+  var BACK = { PageUp: 1, ArrowUp: 1, ArrowLeft: 1 };
+  var EDGE = 4;                 // pixels of slack when deciding "at top" / "at bottom"
+  var lastJump = 0;             // time of the last song change, to ignore bounces
+  var toast = document.createElement('div');
+  toast.id = 'pedal-toast';
+  toast.setAttribute('role', 'status');
+  document.body.appendChild(toast);
+  var toastTimer = null;
+  function flash(text) {
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1400);
+  }
+  function songName(i) {
+    var all = links();
+    return all[i] ? all[i].querySelector('.song').textContent : '';
+  }
+  function turn(dir, repeat) {
+    var page = Math.max(80, viewer.clientHeight * 0.88);   // keep a few lines of overlap
+    var atTop = viewer.scrollTop <= EDGE;
+    var atBottom = viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - EDGE;
+    if (dir > 0 && !atBottom) { viewer.scrollTop += page; return; }
+    if (dir < 0 && !atTop) { viewer.scrollTop -= page; return; }
+    // At the end (or start) of the song: change song, but not on a held-down key
+    // and not twice within a moment.
+    if (repeat || Date.now() - lastJump < 700) return;
+    // Don't skip a song whose image is still loading.
+    var loading = Array.prototype.some.call(pages.querySelectorAll('img'), function (im) { return !im.complete; });
+    if (loading) return;
+    var i = links().indexOf(current) + dir;
+    if (i < 0 || i >= links().length) { flash(dir > 0 ? 'Last song' : 'First song'); return; }
+    lastJump = Date.now();
+    flash((dir > 0 ? 'Next: ' : 'Previous: ') + songName(i));
+    step(dir);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    var t = e.target, tag = (t && t.tagName) || '';
+    // Leave typing alone: the filter box, the Add box and any other text field.
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    var key = e.key;
+    var dir = 0;
+    if ((key === ' ' || key === 'Spacebar') && e.shiftKey) dir = -1;
+    else if (FORWARD[key]) dir = 1;
+    else if (BACK[key]) dir = -1;
+    if (!dir) return;
+    e.preventDefault();
+    turn(dir, e.repeat);
+  });
+  // After clicking a title, move focus off the list so the pedal drives the song, not the list.
+  list.addEventListener('click', function (e) {
+    var a = e.target.closest('a');
+    if (a && !e.target.closest('.remove')) setTimeout(function () { a.blur(); }, 0);
+  });
+
   prev.addEventListener('click', function () { step(-1); });
   next.addEventListener('click', function () { step(1); });
 
@@ -555,7 +666,15 @@
     if (!a) return;
     e.preventDefault();
     var target = document.getElementById(a.getAttribute('href').slice(1));
-    if (target) list.scrollTop = target.offsetTop - list.offsetTop;
+    if (!target) return;
+    // The letter headings stay pinned at the top while the list scrolls, so their own position
+    // can't be trusted. Measure the first song under the heading instead, and leave room for
+    // the heading above it.
+    var row = target.nextElementSibling;
+    while (row && row.hidden) row = row.nextElementSibling;
+    if (!row || row.classList.contains('letter')) row = target;
+    var offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTop = Math.max(0, list.scrollTop + offset - (row === target ? 0 : target.offsetHeight));
   });
 
   // Filter box
@@ -697,6 +816,8 @@
       location.hash = a.getAttribute('href');
     };
     probe.onerror = function () {
+      var a2 = altSrc(srcFor(f));
+      if (a2 && probe.src !== a2) { probe.src = a2; return; }
       message('Can’t find ' + srcFor(f) + '. Put the image in the Images folder first and check the spelling (capitals matter).', true);
     };
     probe.src = srcFor(f);
