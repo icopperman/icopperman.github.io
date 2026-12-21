@@ -475,7 +475,7 @@
 
 <script>
 (function () {
-  var IMAGE_DIR = 'Images/';            // folder holding AdobeMerge_Page_001.jpg … and added images
+  var IMAGE_DIR = 'Images/';            // folder holding the song scans, named after each song
   // When the page is opened from a file on this computer but not from the MergedFiles folder
   // (for example from Downloads), look for the scans in the MergedFiles folder itself.
   var HOME_DIR = 'file:///K:/My%20Drive/Scansnap/MergedFiles/Images/';
@@ -496,8 +496,7 @@
   var current = null;
 
   function links() { return Array.prototype.slice.call(list.querySelectorAll('a')); }
-  function file(n) { return IMAGE_DIR + 'AdobeMerge_Page_' + ('00' + n).slice(-3) + '.jpg'; }
-  // Each page: the title-named image, with the original AdobeMerge_Page_NNN.jpg name as a fallback.
+  // Each song's images, named after the song (from data-files).
   function sources(a) {
     if (a.dataset.src) return [{ src: a.dataset.src }];
     var names = a.dataset.files ? a.dataset.files.split('|') : [];
@@ -506,24 +505,20 @@
       // One merged image for a multi-page song; if it's missing, show the separate pages instead.
       var base = names[0].replace(/\.jpg$/i, ''), parts = [];
       for (var p = 1; p <= last - first + 1; p++) {
-        parts.push({ src: IMAGE_DIR + encodeURIComponent(base + ' - page ' + p + '.jpg'), old: file(first + p - 1) });
+        parts.push({ src: IMAGE_DIR + encodeURIComponent(base + ' - page ' + p + '.jpg') });
       }
       return [{ src: IMAGE_DIR + encodeURIComponent(names[0]), parts: parts }];
     }
-    var out = [];
-    for (var n = +a.dataset.first, k = 0; n <= +a.dataset.last; n++, k++) {
-      out.push(names[k] ? { src: IMAGE_DIR + encodeURIComponent(names[k]), old: file(n) } : { src: file(n) });
-    }
-    return out;
+    return names.map(function (nm) { return { src: IMAGE_DIR + encodeURIComponent(nm) }; });
   }
 
   // One image (linked to the full-size file), with fallbacks if the file isn't there.
   function pageNode(s, alt) {
-    // Places to try, in order: the image next to the page, its original AdobeMerge name,
-    // then the same two in the MergedFiles folder.
+    // Places to try: the Images folder next to the page, then (when opened from a file
+    // somewhere else on this computer) the Images folder in MergedFiles.
     var tries = [s.src];
-    if (s.old) tries.push(s.old);
-    tries.slice().forEach(function (u) { var a2 = altSrc(u); if (a2) tries.push(a2); });
+    var a2 = altSrc(s.src);
+    if (a2) tries.push(a2);
     var link = document.createElement('a');
     link.target = '_blank';
     var img = document.createElement('img');
@@ -541,8 +536,10 @@
       var name = decodeURIComponent(s.src.slice(s.src.lastIndexOf('/') + 1));
       var box = document.createElement('div');
       box.className = 'img-missing';
-      box.textContent = 'Can’t find the scan “' + name + '”. Open Index.html from your MergedFiles folder, '
-        + 'next to the Images folder' + (location.protocol === 'file:' ? '.' : ', and check that this image was uploaded to the Images folder on the website.');
+      box.textContent = 'Can’t find the scan “' + name + '” in the Images folder'
+        + (location.protocol === 'file:'
+          ? '. Keep index.html next to the Images folder.'
+          : ' on the website. Check that it was uploaded, with exactly the same name.');
       link.replaceWith(box);
     };
     attempt();
