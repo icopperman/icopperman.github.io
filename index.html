@@ -79,8 +79,10 @@
   #add-msg { margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
   #add-msg.error { color: #b3261e; }
   @media (prefers-color-scheme: dark) { #add-msg.error { color: #f2a59d; } .add-form button { color: #191816; } }
-  #list li.added:not([hidden]) { display: flex; align-items: center; }
-  #list li.added a { flex: 1; min-width: 0; }
+  #list li.row:not([hidden]) { display: flex; align-items: center; }
+  #list li.row a { flex: 1; min-width: 0; }
+  #list li.deleted { display: none !important; }
+  .letters a[hidden] { display: none; }
   #list .remove {
     flex: none;
     width: 24px;
@@ -95,6 +97,59 @@
     cursor: pointer;
   }
   #list .remove:hover { color: var(--accent); background: var(--accent-bg); }
+  /* The delete button shows when you point at a song (always faintly on touch screens). */
+  #list .remove { opacity: 0; transition: opacity .15s; }
+  #list li.row:hover .remove, #list .remove:focus-visible, #list li.row a.active + .remove { opacity: 1; }
+  @media (hover: none) { #list .remove { opacity: .55; } }
+  #deleted-box { margin-top: 8px; font-size: 13px; }
+  #deleted-box summary { cursor: pointer; color: var(--muted); }
+  #deleted-box summary:hover { color: var(--accent); }
+  #deleted-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 30vh; overflow-y: auto; }
+  #deleted-list li { display: flex; align-items: center; gap: 8px; padding: 3px 2px; }
+  #deleted-list li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #deleted-box button {
+    flex: none;
+    padding: 2px 10px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--accent);
+    background: transparent;
+    border: 1px solid var(--accent);
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  #deleted-box button:hover { background: var(--accent-bg); }
+  #restore-all { margin: 6px 0 2px; }
+  #undo-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: calc(100% - 32px);
+    padding: 8px 10px 8px 16px;
+    color: var(--panel);
+    background: var(--ink);
+    border-radius: 999px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+    z-index: 20;
+  }
+  #undo-bar[hidden] { display: none; }
+  #undo-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #undo-bar button {
+    flex: none;
+    padding: 4px 12px;
+    font: inherit;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--panel);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  @media print { #undo-bar { display: none; } }
   .letters { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 8px; }
   .letters a {
     min-width: 22px;
@@ -236,6 +291,11 @@
         <button type="submit">Add</button>
       </form>
       <p id="add-msg" role="status" hidden></p>
+      <details id="deleted-box" hidden>
+        <summary>Deleted songs (<span id="deleted-count">0</span>)</summary>
+        <button type="button" id="restore-all">Restore all</button>
+        <ul id="deleted-list"></ul>
+      </details>
       <div class="letters"><a href="#L-A">A</a><a href="#L-B">B</a><a href="#L-C">C</a><a href="#L-D">D</a><a href="#L-E">E</a><a href="#L-F">F</a><a href="#L-G">G</a><a href="#L-H">H</a><a href="#L-I">I</a><a href="#L-J">J</a><a href="#L-K">K</a><a href="#L-L">L</a><a href="#L-M">M</a><a href="#L-N">N</a><a href="#L-O">O</a><a href="#L-P">P</a><a href="#L-R">R</a><a href="#L-S">S</a><a href="#L-T">T</a><a href="#L-U">U</a><a href="#L-V">V</a><a href="#L-W">W</a><a href="#L-Y">Y</a></div>
     </div>
     <ol id="list">
@@ -495,7 +555,9 @@
   var next = document.getElementById('next');
   var current = null;
 
-  function links() { return Array.prototype.slice.call(list.querySelectorAll('a')); }
+  // Songs that are showing (deleted ones left out), and every song including deleted ones.
+  function links() { return Array.prototype.slice.call(list.querySelectorAll('li:not(.deleted) > a')); }
+  function allLinks() { return Array.prototype.slice.call(list.querySelectorAll('li > a')); }
   // Each song's images, named after the song (from data-files).
   function sources(a) {
     if (a.dataset.src) return [{ src: a.dataset.src }];
@@ -738,7 +800,7 @@
 
   function insertEntry(entry) {
     var li = document.createElement('li');
-    li.className = 'added';
+    li.className = 'added row';
     var a = document.createElement('a');
     a.href = '#' + slug(entry.file);
     a.dataset.src = srcFor(entry.file);
@@ -751,15 +813,8 @@
     pg.textContent = 'added';
     a.appendChild(song);
     a.appendChild(pg);
-    var rm = document.createElement('button');
-    rm.type = 'button';
-    rm.className = 'remove';
-    rm.title = 'Remove ' + entry.title;
-    rm.setAttribute('aria-label', 'Remove ' + entry.title);
-    rm.textContent = '×';
-    rm.addEventListener('click', function () { removeEntry(entry.file, li); });
     li.appendChild(a);
-    li.appendChild(rm);
+    addDeleteButton(li);
 
     // Alphabetical place inside its letter group
     var heading = headingFor(letterOf(entry.title));
@@ -773,29 +828,21 @@
     return a;
   }
 
-  function removeEntry(f, li) {
-    save(loadSaved().filter(function (e) { return e.file.toLowerCase() !== f.toLowerCase(); }));
-    var heading = li.previousElementSibling;
-    while (heading && !heading.classList.contains('letter')) heading = heading.previousElementSibling;
-    var wasCurrent = current && li.contains(current);
-    li.remove();
-    // Drop a letter heading that no longer has any songs
-    if (heading && (!heading.nextElementSibling || heading.nextElementSibling.classList.contains('letter'))) {
-      var jump = lettersBar.querySelector('a[href="#' + heading.id + '"]');
-      if (jump) jump.remove();
-      heading.remove();
-    }
-    updateCount();
-    message('Removed ' + f + '.', false);
-    if (wasCurrent) { current = null; location.hash = links()[0].getAttribute('href'); }
-  }
-
   addForm.addEventListener('submit', function (e) {
     e.preventDefault();
     var f = addName.value.trim();
     if (!f) { message('Type the image file name first.', true); return; }
     if (!/\.[a-z0-9]+$/i.test(f)) f += '.jpg';
-    var exists = links().filter(function (a) { return (a.dataset.file || '').toLowerCase() === f.toLowerCase(); })[0];
+    var exists = allLinks().filter(function (a) {
+      var names = (a.dataset.file || '') + '|' + (a.dataset.files || '');
+      return names.toLowerCase().split('|').indexOf(f.toLowerCase()) !== -1;
+    })[0];
+    if (exists && exists.parentNode.classList.contains('deleted')) {
+      restoreSong(exists.getAttribute('href'));
+      message('Restored ' + exists.querySelector('.song').textContent + '.', false);
+      location.hash = exists.getAttribute('href');
+      return;
+    }
     if (exists) { message(f + ' is already in the list.', true); location.hash = exists.getAttribute('href'); return; }
 
     message('Checking ' + srcFor(f) + ' …', false);
@@ -820,10 +867,140 @@
     probe.src = srcFor(f);
   });
 
+  // ---------- Delete ----------
+  // Deleting takes a song off the title list in this browser only. The image file is never
+  // touched, and a deleted song can be brought back under "Deleted songs" or with Undo.
+  var DELETED_KEY = 'songbook-deleted';
+  var deletedBox = document.getElementById('deleted-box');
+  var deletedList = document.getElementById('deleted-list');
+  var deletedCount = document.getElementById('deleted-count');
+  function loadDeleted() {
+    try { return JSON.parse(localStorage.getItem(DELETED_KEY)) || []; } catch (e) { return []; }
+  }
+  function saveDeleted(ids) {
+    try { localStorage.setItem(DELETED_KEY, JSON.stringify(ids)); return true; } catch (e) { return false; }
+  }
+  function linkFor(id) {
+    return allLinks().filter(function (a) { return a.getAttribute('href') === id; })[0];
+  }
+  function addDeleteButton(li) {
+    if (li.querySelector('.remove')) return;
+    var a = li.querySelector('a');
+    var name = a.querySelector('.song').textContent;
+    li.classList.add('row');
+    var rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'remove';
+    rm.title = 'Delete ' + name + ' from the list';
+    rm.setAttribute('aria-label', 'Delete ' + name + ' from the list');
+    rm.textContent = '×';
+    rm.addEventListener('click', function (e) { e.stopPropagation(); deleteSong(a.getAttribute('href')); });
+    li.appendChild(rm);
+  }
+  // Hide letter headings (and their jump letters) that have no songs left showing.
+  function refreshLetters() {
+    list.querySelectorAll('.letter').forEach(function (hd) {
+      var n = hd.nextElementSibling, any = false;
+      while (n && !n.classList.contains('letter')) { if (!n.classList.contains('deleted')) { any = true; break; } n = n.nextElementSibling; }
+      hd.classList.toggle('deleted', !any);
+      var jump = lettersBar.querySelector('a[href="#' + hd.id + '"]');
+      if (jump) jump.hidden = !any;
+    });
+  }
+  function renderDeleted() {
+    var ids = loadDeleted().filter(function (id) { return linkFor(id); });
+    deletedCount.textContent = ids.length;
+    deletedBox.hidden = ids.length === 0;
+    if (!ids.length) deletedBox.open = false;
+    deletedList.textContent = '';
+    ids.map(function (id) { return { id: id, name: linkFor(id).querySelector('.song').textContent }; })
+      .sort(function (x, y) { return compare(x.name, y.name); })
+      .forEach(function (d) {
+        var li = document.createElement('li');
+        var span = document.createElement('span');
+        span.textContent = d.name;
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = 'Restore';
+        b.addEventListener('click', function () { restoreSong(d.id); });
+        li.appendChild(span);
+        li.appendChild(b);
+        deletedList.appendChild(li);
+      });
+  }
+  function afterListChange() {
+    refreshLetters();
+    updateCount();
+    applyFilter();
+    renderDeleted();
+  }
+  function deleteSong(id) {
+    var a = linkFor(id);
+    if (!a) return;
+    var visible = links(), i = visible.indexOf(a);
+    var wasCurrent = a === current;
+    a.parentNode.classList.add('deleted');
+    var ids = loadDeleted();
+    if (ids.indexOf(id) === -1) ids.push(id);
+    var stored = saveDeleted(ids);
+    afterListChange();
+    if (wasCurrent) {
+      var rest = links();
+      var nextSong = rest[Math.min(i, rest.length - 1)];
+      if (nextSong) location.hash = nextSong.getAttribute('href');
+    }
+    showUndo(a.querySelector('.song').textContent, id, stored);
+  }
+  function restoreSong(id) {
+    var a = linkFor(id);
+    if (!a) return;
+    a.parentNode.classList.remove('deleted');
+    saveDeleted(loadDeleted().filter(function (x) { return x !== id; }));
+    afterListChange();
+  }
+  document.getElementById('restore-all').addEventListener('click', function () {
+    loadDeleted().forEach(function (id) { var a = linkFor(id); if (a) a.parentNode.classList.remove('deleted'); });
+    saveDeleted([]);
+    afterListChange();
+  });
+  // "Deleted … Undo" bar
+  var undoBar = document.createElement('div');
+  undoBar.id = 'undo-bar';
+  undoBar.hidden = true;
+  undoBar.setAttribute('role', 'status');
+  var undoText = document.createElement('span');
+  var undoBtn = document.createElement('button');
+  undoBtn.type = 'button';
+  undoBtn.textContent = 'Undo';
+  undoBar.appendChild(undoText);
+  undoBar.appendChild(undoBtn);
+  document.body.appendChild(undoBar);
+  var undoId = null, undoTimer = null;
+  function showUndo(name, id, stored) {
+    undoId = id;
+    undoText.textContent = 'Deleted “' + name + '”' + (stored ? '' : ' (until you reload)');
+    undoBar.hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(function () { undoBar.hidden = true; }, 7000);
+  }
+  undoBtn.addEventListener('click', function () {
+    if (undoId) {
+      restoreSong(undoId);
+      location.hash = undoId;
+    }
+    undoBar.hidden = true;
+    clearTimeout(undoTimer);
+  });
+
   // Re-add songs saved earlier in this browser
   loadSaved().forEach(function (entry) {
     if (entry && entry.file && entry.title) insertEntry(entry);
   });
+  // Give every song a delete button, then hide the songs deleted earlier in this browser.
+  list.querySelectorAll('li').forEach(function (li) { if (li.querySelector('a')) addDeleteButton(li); });
+  loadDeleted().forEach(function (id) { var a = linkFor(id); if (a) a.parentNode.classList.add('deleted'); });
+  refreshLetters();
+  renderDeleted();
   updateCount();
 
   if (!fromHash()) show(links()[0], false);
