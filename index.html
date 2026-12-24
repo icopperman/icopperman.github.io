@@ -35,15 +35,21 @@
   }
 
   /* Two columns: titles on the left, the selected song on the right */
+  /* The song scrolls as the whole page (so Safari's own keyboard and pedal scrolling works),
+     while the title column stays in place with its own scrolling list. */
   .layout {
     display: grid;
     grid-template-columns: 320px minmax(0, 1fr);
-    height: 100vh;
-    height: 100dvh;   /* the visible height on iPad and phone, between Safari's toolbars */
+    align-items: start;
+    min-height: 100vh;
   }
 
   /* Column 1 */
   .titles {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;   /* the visible height on iPad and phone, between Safari's toolbars */
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -191,13 +197,19 @@
   #none { padding: 12px 14px; color: var(--muted); }
 
   /* Column 2 */
-  #viewer { overflow-y: auto; padding: 16px 24px 64px; }
+  #viewer { padding: 0 24px 64px; }
+  #viewer:focus { outline: none; }
   #viewer .inner { max-width: 1000px; margin: 0 auto; }
   .song-head {
+    position: sticky;   /* title and buttons stay visible while the song scrolls */
+    top: 0;
+    z-index: 5;
+    background: var(--bg);
     display: flex;
     align-items: center;
     gap: 12px;
     margin-bottom: 12px;
+    padding-top: 16px;
     padding-bottom: 8px;
     border-bottom: 1px solid var(--line);
   }
@@ -267,14 +279,14 @@
   @media print { #pedal-toast { display: none; } }
 
   @media (max-width: 760px) {
-    .layout { grid-template-columns: 1fr; grid-template-rows: 40vh minmax(0, 1fr); }
-    .titles { border-right: 0; border-bottom: 1px solid var(--line); }
-    #viewer { padding: 12px 16px 48px; }
+    .layout { grid-template-columns: 1fr; }
+    .titles { position: static; height: 40vh; height: 40dvh; border-right: 0; border-bottom: 1px solid var(--line); }
+    #viewer { padding: 0 16px 48px; }
   }
   @media print {
-    .layout { display: block; height: auto; }
+    .layout { display: block; min-height: 0; }
     .titles, .song-head { display: none; }
-    #viewer { overflow: visible; padding: 0; }
+    #viewer { padding: 0; }
     #pages img { border: 0; box-shadow: none; margin: 0; break-after: page; max-height: 100vh; object-fit: contain; }
   }
 </style>
@@ -619,6 +631,17 @@
     return 'https://www.ultimate-guitar.com/search.php?search_type=title&value=' + encodeURIComponent(q);
   }
 
+  // Where the song starts on the page (0, except on a phone where the list sits above it).
+  var firstShow = true;
+  function songTop() { return Math.max(0, Math.round(viewer.getBoundingClientRect().top + window.scrollY)); }
+  // Scroll the title list (only the list, never the page) so a title is in view.
+  function revealInList(a) {
+    var r = a.getBoundingClientRect(), lr = list.getBoundingClientRect();
+    var stickyH = 28;   // room for the pinned letter heading
+    if (r.top < lr.top + stickyH) list.scrollTop -= (lr.top + stickyH - r.top);
+    else if (r.bottom > lr.bottom) list.scrollTop += (r.bottom - lr.bottom);
+  }
+
   function show(a, scrollList) {
     if (!a) return;
     var all = links();
@@ -635,13 +658,14 @@
     sources(a).forEach(function (s, k, all) {
       pages.appendChild(pageNode(s, all.length > 1 ? name + ', page ' + (k + 1) : name));
     });
-    viewer.scrollTop = 0;
+    if (!firstShow) window.scrollTo(0, songTop());
+    firstShow = false;
     prev.disabled = i <= 0;
     next.disabled = i === all.length - 1;
     ugLink.href = ugSearch(a, name);
     ugLink.title = (a.dataset.ug ? 'Open the chords for ' : 'Search Ultimate Guitar for ') + name;
     document.title = name + ' – Songbook';
-    if (scrollList) a.scrollIntoView({ block: 'nearest' });
+    if (scrollList) revealInList(a);
   }
 
   function fromHash() {
@@ -687,11 +711,13 @@
     return all[i] ? all[i].querySelector('.song').textContent : '';
   }
   function turn(dir, repeat) {
-    var page = Math.max(80, viewer.clientHeight * 0.88);   // keep a few lines of overlap
-    var atTop = viewer.scrollTop <= EDGE;
-    var atBottom = viewer.scrollTop + viewer.clientHeight >= viewer.scrollHeight - EDGE;
-    if (dir > 0 && !atBottom) { viewer.scrollTop += page; return; }
-    if (dir < 0 && !atTop) { viewer.scrollTop -= page; return; }
+    var y = window.scrollY, vh = window.innerHeight, start = songTop();
+    var head = document.querySelector('.song-head').offsetHeight;
+    var page = Math.max(80, (vh - head) * 0.88);   // keep a few lines of overlap
+    var atTop = y <= start + EDGE;
+    var atBottom = y + vh >= document.documentElement.scrollHeight - EDGE;
+    if (dir > 0 && !atBottom) { window.scrollTo(0, y + page); return; }
+    if (dir < 0 && !atTop) { window.scrollTo(0, Math.max(start, y - page)); return; }
     // At the end (or start) of the song: change song, but not on a held-down key
     // and not twice within a moment.
     if (repeat || Date.now() - lastJump < 700) return;
@@ -722,10 +748,29 @@
     e.preventDefault();
     turn(dir, e.repeat);
   });
+  // Key test: open the page as …/index.html?keytest to list every key the page receives.
+  if (/[?&]keytest\b/.test(location.search)) {
+    var kt = document.createElement('pre');
+    kt.style.cssText = 'position:fixed;right:12px;top:12px;z-index:50;margin:0;padding:10px 12px;max-width:min(420px,90vw);'
+      + 'font:13px/1.4 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.85);border-radius:8px;white-space:pre-wrap;';
+    kt.textContent = 'Key test: press the pedal…';
+    document.body.appendChild(kt);
+    var lines = [];
+    ['keydown', 'keyup'].forEach(function (type) {
+      window.addEventListener(type, function (e) {
+        lines.unshift(type + '  key="' + e.key + '"  code="' + e.code + '"  keyCode=' + e.keyCode + (e.shiftKey ? '  +Shift' : ''));
+        kt.textContent = 'Key test\n' + lines.slice(0, 10).join('\n');
+      }, true);
+    });
+  }
+
   // After clicking a title, move focus off the list so the pedal drives the song, not the list.
+  // Focus the song area (not the list) so that even the browser's own keyboard scrolling,
+  // which Safari uses when it handles a key itself, scrolls the song.
+  viewer.tabIndex = -1;
   list.addEventListener('click', function (e) {
     var a = e.target.closest('a');
-    if (a && !e.target.closest('.remove')) setTimeout(function () { a.blur(); }, 0);
+    if (a && !e.target.closest('.remove')) setTimeout(function () { a.blur(); viewer.focus({ preventScroll: true }); }, 0);
   });
 
   prev.addEventListener('click', function () { step(-1); });
